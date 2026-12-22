@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
     ActivityIndicator,
     FlatList,
@@ -53,9 +53,10 @@ export const ChangePasswordModal = ({
     const [showPasswords, setShowPasswords] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [errorText, setErrorText] = useState("");
+    const wasVisibleRef = useRef(visible);
 
     useEffect(() => {
-        if (visible) {
+        if (visible && !wasVisibleRef.current) {
             setCurrentPassword("");
             setNewPassword("");
             setConfirmPassword("");
@@ -63,6 +64,7 @@ export const ChangePasswordModal = ({
             setErrorText("");
             setSubmitting(false);
         }
+        wasVisibleRef.current = visible;
     }, [visible]);
 
     const handleSubmit = async () => {
@@ -276,15 +278,17 @@ export const EncryptedBackupModal = ({
     const [showText, setShowText] = useState(false);
     const [saving, setSaving] = useState(false);
     const [errorText, setErrorText] = useState("");
+    const wasVisibleRef = useRef(visible);
 
     useEffect(() => {
-        if (visible) {
+        if (visible && !wasVisibleRef.current) {
             setPassphrase("");
             setConfirm("");
             setShowText(false);
             setErrorText("");
             setSaving(false);
         }
+        wasVisibleRef.current = visible;
     }, [visible]);
 
     const strength = computePassphraseStrength(passphrase);
@@ -460,8 +464,13 @@ export const RestoreBackupModal = () => {
     const [errorText, setErrorText] = useState("");
 
     const visible = Boolean(needsKeyBackupRestore && user?.id && token);
+    const isFirstRenderRef = useRef(true);
 
     useEffect(() => {
+        if (isFirstRenderRef.current) {
+            isFirstRenderRef.current = false;
+            return;
+        }
         if (visible) {
             setPassphrase("");
             setShowText(false);
@@ -661,8 +670,10 @@ export const ModeratorQueueModal = ({
         }
     }, []);
 
+    const hasLoadedRef = useRef(false);
     useEffect(() => {
-        if (visible) {
+        if (visible && !hasLoadedRef.current) {
+            hasLoadedRef.current = true;
             loadReports();
         }
     }, [visible, loadReports]);

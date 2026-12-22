@@ -5,7 +5,7 @@ import Call from "../modals/Call";
 import Conversation from "../modals/Conversation";
 import { areBlocked } from "../utils/permissions";
 import { getIO } from "../socket/io";
-import { acceptCallById, rejectCallById } from "../socket/callEvents";
+import { acceptCallById, endCallById, rejectCallById } from "../socket/callEvents";
 import { getAgoraServerConfig, getAgoraUid } from "../utils/agora";
 
 export { getAgoraUid };
@@ -225,7 +225,12 @@ export const acceptCallHttp = async (req: Request, res: Response) => {
             return res.status(400).json({ success: false, msg: "Invalid callId" });
         }
 
-        const io = getIO();
+        let io;
+        try {
+            io = getIO();
+        } catch {
+            return res.status(503).json({ success: false, msg: "Realtime service unavailable" });
+        }
         const call = await acceptCallById(io, callId, userId);
 
         return res.status(200).json({
@@ -233,7 +238,9 @@ export const acceptCallHttp = async (req: Request, res: Response) => {
             data: { callId: call._id.toString(), status: call.status },
         });
     } catch (error: any) {
-        return res.status(400).json({ success: false, msg: error?.message || "Could not accept call" });
+        const msg = error?.message || "Could not accept call";
+        const status = /not found/i.test(msg) ? 404 : /not authorized|forbidden/i.test(msg) ? 403 : /already|cannot|invalid state/i.test(msg) ? 409 : 400;
+        return res.status(status).json({ success: false, msg });
     }
 };
 
@@ -254,6 +261,17 @@ export const getPendingIncomingCall = async (req: Request, res: Response) => {
             .lean();
 
         if (!pendingCall) {
+            return res.status(200).json({ success: true, data: null });
+        }
+
+        const callerIdStr = (pendingCall.callerId as any)?._id
+            ? (pendingCall.callerId as any)._id.toString()
+            : pendingCall.callerId.toString();
+        const [isMember, blocked] = await Promise.all([
+            Conversation.exists({ _id: pendingCall.conversationId, participants: userId }),
+            areBlocked(userId, callerIdStr),
+        ]);
+        if (!isMember || blocked) {
             return res.status(200).json({ success: true, data: null });
         }
 
@@ -288,7 +306,12 @@ export const rejectCallHttp = async (req: Request, res: Response) => {
             return res.status(400).json({ success: false, msg: "Invalid callId" });
         }
 
-        const io = getIO();
+        let io;
+        try {
+            io = getIO();
+        } catch {
+            return res.status(503).json({ success: false, msg: "Realtime service unavailable" });
+        }
         const call = await rejectCallById(io, callId, userId);
         if (!call) {
             return res.status(404).json({ success: false, msg: "Call not found" });
@@ -299,7 +322,9 @@ export const rejectCallHttp = async (req: Request, res: Response) => {
             data: { callId: call._id.toString(), status: call.status },
         });
     } catch (error: any) {
-        return res.status(400).json({ success: false, msg: error?.message || "Could not reject call" });
+        const msg = error?.message || "Could not reject call";
+        const status = /not found/i.test(msg) ? 404 : /not authorized|forbidden/i.test(msg) ? 403 : /already|cannot|invalid state/i.test(msg) ? 409 : 400;
+        return res.status(status).json({ success: false, msg });
     }
 };
 
@@ -315,8 +340,13 @@ export const endCallHttp = async (req: Request, res: Response) => {
             return res.status(400).json({ success: false, msg: "Invalid callId" });
         }
 
-        const io = getIO();
-        const call = await (await import("../socket/callEvents")).endCallById(io, callId, userId);
+        let io;
+        try {
+            io = getIO();
+        } catch {
+            return res.status(503).json({ success: false, msg: "Realtime service unavailable" });
+        }
+        const call = await endCallById(io, callId, userId);
         if (!call) {
             return res.status(404).json({ success: false, msg: "Call not found" });
         }
@@ -326,6 +356,8 @@ export const endCallHttp = async (req: Request, res: Response) => {
             data: { callId: call._id.toString(), status: call.status, duration: call.duration || 0 },
         });
     } catch (error: any) {
-        return res.status(400).json({ success: false, msg: error?.message || "Could not end call" });
+        const msg = error?.message || "Could not end call";
+        const status = /not found/i.test(msg) ? 404 : /not authorized|forbidden/i.test(msg) ? 403 : /already|cannot|invalid state/i.test(msg) ? 409 : 400;
+        return res.status(status).json({ success: false, msg });
     }
 };

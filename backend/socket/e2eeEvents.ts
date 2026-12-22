@@ -5,19 +5,26 @@ import Conversation from "../modals/Conversation";
 import { areBlocked, filterBlockedDirect } from "../utils/permissions";
 import { assertRateLimit } from "../utils/rateLimit";
 
+const STRICT_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
 function isValidBase64Key(val: unknown, expectedByteLength = 32): boolean {
-    if (typeof val !== "string" || !val.trim()) return false;
+    if (typeof val !== "string") return false;
+    const trimmed = val.trim();
+    if (!trimmed || !STRICT_BASE64_RE.test(trimmed)) return false;
     try {
-        return Buffer.from(val.trim(), "base64").length === expectedByteLength;
+        return Buffer.from(trimmed, "base64").length === expectedByteLength;
     } catch {
         return false;
     }
 }
 
-function isValidMinBase64Length(val: unknown, minByteLength: number): boolean {
-    if (typeof val !== "string" || !val.trim()) return false;
+function isValidMinBase64Length(val: unknown, minByteLength: number, maxByteLength = 4096): boolean {
+    if (typeof val !== "string") return false;
+    const trimmed = val.trim();
+    if (!trimmed || trimmed.length > maxByteLength * 2 || !STRICT_BASE64_RE.test(trimmed)) return false;
     try {
-        return Buffer.from(val.trim(), "base64").length >= minByteLength;
+        const len = Buffer.from(trimmed, "base64").length;
+        return len >= minByteLength && len <= maxByteLength;
     } catch {
         return false;
     }
@@ -156,22 +163,33 @@ export function registerE2EEEvents(io: SocketIOServer, socket: Socket) {
                 return;
             }
 
+            const currentConvVersion = conversation.e2eeKeyVersion || 1;
+            const maxAllowedVersion = currentConvVersion + 1;
+            const requestedVersion = typeof data.keyVersion === "number" && Number.isFinite(data.keyVersion) && data.keyVersion >= 1
+                ? Math.min(Math.floor(data.keyVersion), maxAllowedVersion)
+                : currentConvVersion;
+
             const sanitized = data.encryptedKeys
                 .filter((e) =>
                     e &&
                     isValidObjectId(String(e.userId)) &&
                     participantSet.has(String(e.userId)) &&
-                    isValidMinBase64Length(e.encryptedKey, 48) &&
+                    isValidMinBase64Length(e.encryptedKey, 48, 256) &&
                     isValidBase64Key(e.nonce, 24) &&
                     isValidBase64Key(e.senderPublicKey, 32)
                 )
-                .map((e) => ({
-                    userId: e.userId as any,
-                    encryptedKey: String(e.encryptedKey).trim(),
-                    nonce: String(e.nonce).trim(),
-                    senderPublicKey: e.senderPublicKey.trim(),
-                    keyVersion: typeof e.keyVersion === "number" && e.keyVersion >= 1 ? Math.floor(e.keyVersion) : (typeof data.keyVersion === "number" && data.keyVersion >= 1 ? Math.floor(data.keyVersion) : 1),
-                }));
+                .map((e) => {
+                    const rawVer = typeof e.keyVersion === "number" && Number.isFinite(e.keyVersion) && e.keyVersion >= 1
+                        ? Math.floor(e.keyVersion)
+                        : requestedVersion;
+                    return {
+                        userId: e.userId as any,
+                        encryptedKey: String(e.encryptedKey).trim(),
+                        nonce: String(e.nonce).trim(),
+                        senderPublicKey: e.senderPublicKey.trim(),
+                        keyVersion: Math.min(rawVer, maxAllowedVersion),
+                    };
+                });
 
             if (sanitized.length === 0) {
                 socket.emit("e2ee:setConversationKeys", { success: false, msg: "No valid key entries" });
@@ -190,19 +208,29 @@ export function registerE2EEEvents(io: SocketIOServer, socket: Socket) {
                 }
             }
 
-            conversation.isEncrypted = true;
-            if (typeof data.keyVersion === "number" && data.keyVersion >= 1) {
-                conversation.e2eeKeyVersion = Math.floor(data.keyVersion);
-            }
-            conversation.encryptedKeys = Array.from(existingMap.values());
-            await conversation.save();
+            const nextVersion = Math.max(currentConvVersion, requestedVersion);
+            const mergedKeys = Array.from(existingMap.values());
+            const updatedConv = await Conversation.findOneAndUpdate(
+                { _id: data.conversationId, participants: userId },
+                {
+                    $set: {
+                        isEncrypted: true,
+                        e2eeKeyVersion: nextVersion,
+                        encryptedKeys: mergedKeys,
+                    },
+                },
+                { new: true }
+            ).select("e2eeKeyVersion encryptedKeys");
+
+            const finalVersion = updatedConv?.e2eeKeyVersion || nextVersion;
+            const finalKeys = updatedConv?.encryptedKeys || mergedKeys;
 
             io.to(data.conversationId).emit("e2ee:conversationKeysUpdated", {
                 success: true,
                 data: {
                     conversationId: data.conversationId,
-                    e2eeKeyVersion: conversation.e2eeKeyVersion || 1,
-                    encryptedKeys: conversation.encryptedKeys,
+                    e2eeKeyVersion: finalVersion,
+                    encryptedKeys: finalKeys,
                 },
             });
             socket.emit("e2ee:setConversationKeys", { success: true, conversationId: data.conversationId });

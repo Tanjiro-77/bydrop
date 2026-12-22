@@ -33,7 +33,7 @@ import {
     STATUS_PRESETS,
 } from "../../utils/featureStorage";
 
-const APP_VERSION: string = Constants.expoConfig?.version ?? "4.2.1";
+const APP_VERSION: string = Constants.expoConfig?.version ?? "5.0.1";
 
 const ProfileModal = () => {
     const { user, signOut, updateToken, updateUserPhone } = useAuth();
@@ -185,11 +185,19 @@ const ProfileModal = () => {
             expiresAt: null,
         };
         await saveMyCustomStatus(nextStatus);
-        await saveMyBio(bio);
+        const savedBio = await saveMyBio(bio);
         data.customStatus = { emoji: nextStatus.emoji, text: nextStatus.text };
+        (data as any).bio = savedBio;
 
         isSubmittingRef.current = true;
         updateProfile(data);
+        setTimeout(() => {
+            if (isSubmittingRef.current) {
+                isSubmittingRef.current = false;
+                setLoading(false);
+                BubblyAlert.alert("Request Timed Out", "Could not confirm profile update. Please try again.");
+            }
+        }, 12000);
     };
 
     return (

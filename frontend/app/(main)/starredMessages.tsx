@@ -173,7 +173,15 @@ const StarredMessagesScreen = () => {
                         }
                     })
                 );
-                setStarredList(resolved);
+                const withNotes = resolved.map((it: any) => {
+                    const m = it.message || it.messageId;
+                    const mid = String(m?.id || m?._id || "");
+                    if (mid && notesMap.has(mid) && !it.note) {
+                        return { ...it, note: notesMap.get(mid) };
+                    }
+                    return it;
+                });
+                setStarredList(withNotes);
             }
         };
 

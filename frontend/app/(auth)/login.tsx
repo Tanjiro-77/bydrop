@@ -1,6 +1,6 @@
 import {
     StyleSheet, View, KeyboardAvoidingView,
-    Platform, ScrollView, Pressable,
+    ScrollView, Pressable, Modal,
     TouchableOpacity, ActivityIndicator, TextInput
 } from 'react-native'
 import { BubblyAlert } from "../../components/BubblyAlert"
@@ -8,6 +8,7 @@ import React, { useRef, useState } from 'react'
 import ScreenWrapper from "../../components/ScreenWrapper"
 import Typo from "../../components/Typo"
 import { colors, radius, spacingX, spacingY } from "../../constants/theme"
+import { API_URL } from "../../constants"
 import BackButton from "../../components/BackButton"
 import Input from "../../components/Input"
 import * as Icons from "phosphor-react-native"
@@ -16,9 +17,10 @@ import { useRouter } from "expo-router"
 import Button from "../../components/Button"
 import { useAuth } from "../../contexts/authContext"
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated'
-import GoogleIcon from "../../components/GoogleIcon"
+import { GoogleIcon } from "../../components/GoogleIcon"
 import { useGoogleAuth } from "../../hooks/useGoogleAuth"
 import AuthLegalFooter from "../../components/AuthLegalFooter"
+import { SUPPORT_EMAIL } from "../../components/LegalDocumentView"
 import { hapticTap } from "../../utils/haptics"
 
 const Login = () => {
@@ -30,9 +32,103 @@ const Login = () => {
     const [loginMethod, setLoginMethod] = useState<'phone' | 'email'>('phone');
     const [showPassword, setShowPassword] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
+    const [showResetModal, setShowResetModal] = useState(false);
+    const [resetStep, setResetStep] = useState<"request" | "confirm">("request");
+    const [resetEmail, setResetEmail] = useState("");
+    const [resetToken, setResetToken] = useState("");
+    const [resetNewPassword, setResetNewPassword] = useState("");
+    const [resetLoading, setResetLoading] = useState(false);
     const router = useRouter();
+
+    const openResetModal = () => {
+        hapticTap("medium");
+        setResetEmail(emailRef.current.trim());
+        setResetToken("");
+        setResetNewPassword("");
+        setResetStep("request");
+        setShowResetModal(true);
+    };
+
+    const handleRequestResetCode = async () => {
+        const cleanEmail = resetEmail.trim().toLowerCase();
+        if (!cleanEmail || !cleanEmail.includes("@")) {
+            hapticTap("error");
+            BubblyAlert.alert("Enter Email", "Please enter a valid registered email address.");
+            return;
+        }
+        setResetLoading(true);
+        try {
+            const res = await fetch(`${API_URL}/auth/password-reset/request`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: cleanEmail }),
+            });
+            const json = await res.json().catch(() => null);
+            if (!res.ok) {
+                BubblyAlert.alert("Reset Failed", json?.msg || "Could not process password reset request.");
+                return;
+            }
+            hapticTap("success");
+            if (json?.emailDeliveryConfigured === false) {
+                BubblyAlert.alert(
+                    "Email Delivery Not Configured",
+                    json?.msg ||
+                        `Password reset email delivery is not configured on this server. Please contact support at ${SUPPORT_EMAIL} for help accessing your account.`
+                );
+                return;
+            }
+            BubblyAlert.alert("Check Your Email", json?.msg || "A single-use reset code has been sent.");
+            setResetStep("confirm");
+        } catch {
+            BubblyAlert.alert("Connection Error", "Could not reach the server. Please try again.");
+        } finally {
+            setResetLoading(false);
+        }
+    };
+
+    const handleConfirmPasswordReset = async () => {
+        const cleanEmail = resetEmail.trim().toLowerCase();
+        const cleanToken = resetToken.trim();
+        if (!cleanEmail || !cleanEmail.includes("@")) {
+            BubblyAlert.alert("Invalid Email", "Please enter your account email address.");
+            return;
+        }
+        if (!/^[a-f0-9]{64}$/i.test(cleanToken)) {
+            BubblyAlert.alert("Invalid Code", "Paste the exact 64-character reset code from your email.");
+            return;
+        }
+        if (resetNewPassword.length < 8) {
+            BubblyAlert.alert("Weak Password", "New password must be at least 8 characters long.");
+            return;
+        }
+        setResetLoading(true);
+        try {
+            const res = await fetch(`${API_URL}/auth/password-reset/confirm`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    email: cleanEmail,
+                    token: cleanToken,
+                    newPassword: resetNewPassword,
+                }),
+            });
+            const json = await res.json().catch(() => null);
+            if (!res.ok || !json?.success) {
+                hapticTap("error");
+                BubblyAlert.alert("Reset Failed", json?.msg || "Invalid or expired reset code.");
+                return;
+            }
+            hapticTap("celebration");
+            setShowResetModal(false);
+            BubblyAlert.alert("Password Reset", "Your password has been updated. Please sign in with your new password.");
+        } catch {
+            BubblyAlert.alert("Connection Error", "Could not reach the server. Please try again.");
+        } finally {
+            setResetLoading(false);
+        }
+    };
     const { signIn, signInWithPhone } = useAuth();
-    const { triggerGoogleSignIn, isLoading: isGoogleLoading } = useGoogleAuth();
+    const { triggerGoogleSignIn, isLoading: isGoogleLoading, isInDevelopment: isGoogleInDev } = useGoogleAuth();
 
     const handleSubmit = async () => {
         const cleanPassword = passwordRef.current;
@@ -203,13 +299,7 @@ const Login = () => {
                                             PASSWORD
                                         </Typo>
                                         <Pressable
-                                            onPress={() => {
-                                                hapticTap("medium");
-                                                BubblyAlert.alert(
-                                                    "Reset Password",
-                                                    "You can sign in instantly with Google using the button below, or contact support at arnavkhari.77@gmail.com to reset your password."
-                                                );
-                                            }}
+                                            onPress={openResetModal}
                                             style={({ pressed }) => pressed && { opacity: 0.5 }}
                                         >
                                             <Typo size={12} fontWeight="600" color={colors.neutral400}>
@@ -274,22 +364,45 @@ const Login = () => {
 
                                 {/* Google Sign-In Button */}
                                 <TouchableOpacity
-                                    style={styles.googleBtn}
+                                    style={[
+                                        styles.googleBtn,
+                                        isGoogleInDev && styles.googleBtnInDev,
+                                    ]}
                                     onPress={() => {
-                                        hapticTap("heavy");
+                                        hapticTap(isGoogleInDev ? "light" : "heavy");
                                         triggerGoogleSignIn();
                                     }}
                                     activeOpacity={0.8}
                                     disabled={isGoogleLoading || isLoading}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={
+                                        isGoogleInDev
+                                            ? "Continue with Google, currently in development"
+                                            : "Continue with Google"
+                                    }
+                                    accessibilityState={{ disabled: isGoogleLoading || isLoading || isGoogleInDev }}
                                 >
                                     {isGoogleLoading ? (
                                         <ActivityIndicator size="small" color={colors.neutral800} />
                                     ) : (
                                         <>
-                                            <GoogleIcon size={20} />
-                                            <Typo size={15} fontWeight="700" color={colors.neutral800}>
+                                            <View style={isGoogleInDev ? styles.googleIconMuted : undefined}>
+                                                <GoogleIcon size={20} />
+                                            </View>
+                                            <Typo
+                                                size={15}
+                                                fontWeight="700"
+                                                color={isGoogleInDev ? colors.neutral500 : colors.neutral800}
+                                            >
                                                 Continue with Google
                                             </Typo>
+                                            {isGoogleInDev && (
+                                                <View style={styles.inDevBadge}>
+                                                    <Typo size={10} fontWeight="800" color={colors.neutral600} style={styles.inDevBadgeText}>
+                                                        IN DEV
+                                                    </Typo>
+                                                </View>
+                                            )}
                                         </>
                                     )}
                                 </TouchableOpacity>
@@ -297,7 +410,7 @@ const Login = () => {
                                 {/* Register link */}
                                 <View style={styles.footer}>
                                     <Typo size={14} color={colors.neutral500}>
-                                        Don't have an account?
+                                        Don&apos;t have an account?
                                     </Typo>
                                     <Pressable
                                         onPress={() => {
@@ -320,6 +433,75 @@ const Login = () => {
                     </Animated.View>
 
             </KeyboardAvoidingView>
+
+            {/* Password Reset Modal (Step 1: Request Code, Step 2: Confirm Reset) */}
+            <Modal
+                visible={showResetModal}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setShowResetModal(false)}
+            >
+                <View style={styles.resetBackdrop}>
+                    <View style={styles.resetCard}>
+                        <View style={styles.resetHeaderRow}>
+                            <Typo size={18} fontWeight="800" color={colors.neutral900}>
+                                {resetStep === "request" ? "Reset Password" : "Enter Reset Code"}
+                            </Typo>
+                            <TouchableOpacity onPress={() => setShowResetModal(false)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                                <Icons.X size={20} color={colors.neutral500} weight="bold" />
+                            </TouchableOpacity>
+                        </View>
+                        <Typo size={13} color={colors.neutral500} style={{ marginTop: 4, marginBottom: 14 }}>
+                            {resetStep === "request"
+                                ? "Enter your registered email to receive a single-use 15-minute reset code."
+                                : "Paste the reset code from your email and choose a new password (8+ characters)."}
+                        </Typo>
+                        <Input
+                            placeholder="Email address"
+                            value={resetEmail}
+                            onChangeText={setResetEmail}
+                            autoCapitalize="none"
+                            keyboardType="email-address"
+                            containerStyle={{ marginBottom: 10 }}
+                        />
+                        {resetStep === "confirm" && (
+                            <>
+                                <Input
+                                    placeholder="64-character reset code"
+                                    value={resetToken}
+                                    onChangeText={setResetToken}
+                                    autoCapitalize="none"
+                                    containerStyle={{ marginBottom: 10 }}
+                                />
+                                <Input
+                                    placeholder="New password (min 8 characters)"
+                                    value={resetNewPassword}
+                                    onChangeText={setResetNewPassword}
+                                    secureTextEntry
+                                    containerStyle={{ marginBottom: 10 }}
+                                />
+                            </>
+                        )}
+                        <Button
+                            loading={resetLoading}
+                            onPress={resetStep === "request" ? handleRequestResetCode : handleConfirmPasswordReset}
+                            style={{ ...styles.loginBtn, marginTop: 6 }}
+                        >
+                            <Typo size={15} fontWeight="800" color={colors.neutral900}>
+                                {resetStep === "request" ? "Send Reset Code" : "Update Password"}
+                            </Typo>
+                        </Button>
+                        <TouchableOpacity
+                            onPress={() => setResetStep((s) => (s === "request" ? "confirm" : "request"))}
+                            style={{ alignSelf: "center", marginTop: 12 }}
+                        >
+                            <Typo size={12.5} fontWeight="600" color={colors.neutral600}>
+                                {resetStep === "request" ? "Already have a reset code?" : "Back to request code"}
+                            </Typo>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </Modal>
         </ScreenWrapper>
     )
 }
@@ -329,6 +511,24 @@ export default Login
 const styles = StyleSheet.create({
     container: {
         flex: 1,
+        justifyContent: "space-between",
+    },
+    resetBackdrop: {
+        flex: 1,
+        backgroundColor: "rgba(0,0,0,0.55)",
+        alignItems: "center",
+        justifyContent: "center",
+        paddingHorizontal: spacingX._20,
+    },
+    resetCard: {
+        width: "100%",
+        backgroundColor: colors.white,
+        borderRadius: radius._20,
+        padding: spacingX._20,
+    },
+    resetHeaderRow: {
+        flexDirection: "row",
+        alignItems: "center",
         justifyContent: "space-between",
     },
 
@@ -436,6 +636,26 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.06,
         shadowRadius: 6,
         elevation: 2,
+    },
+    googleBtnInDev: {
+        backgroundColor: colors.neutral50,
+        borderColor: colors.neutral200,
+        borderStyle: "dashed",
+        shadowOpacity: 0,
+        elevation: 0,
+    },
+    googleIconMuted: {
+        opacity: 0.5,
+    },
+    inDevBadge: {
+        backgroundColor: colors.neutral200,
+        borderRadius: radius._6,
+        paddingHorizontal: 7,
+        paddingVertical: 2,
+        marginLeft: 2,
+    },
+    inDevBadgeText: {
+        letterSpacing: 0.6,
     },
 
     // Divider

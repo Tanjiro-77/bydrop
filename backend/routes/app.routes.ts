@@ -27,6 +27,7 @@ import {
   getUserPublicKey,
   publishE2EEKey,
   setConversationKeys,
+  updateE2EEKeyBackup,
 } from "../controllers/e2ee.controller";
 import {
   getTrendingGifs,
@@ -101,11 +102,20 @@ const giphyLimiter = rateLimit({
   },
 });
 
+const mutationLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  keyGenerator: userOrIpKey,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, msg: "Too many requests. Please slow down." },
+});
+
 router.get("/search", authMiddleware, searchLimiter, searchAll);
 router.post("/translate", authMiddleware, translateLimiter, translateText);
 router.post("/transcribe", authMiddleware, transcribeLimiter, transcribeAudio);
 router.get("/preferences", authMiddleware, getUserPreferences);
-router.put("/preferences", authMiddleware, updateUserPreferences);
+router.put("/preferences", authMiddleware, mutationLimiter, updateUserPreferences);
 
 // ── Call routes ──
 router.post("/call/token", authMiddleware, callTokenLimiter, generateAgoraToken);
@@ -117,25 +127,26 @@ router.post("/call/:callId/reject", authMiddleware, rejectCallHttp);
 router.post("/call/:callId/end", authMiddleware, endCallHttp);
 
 // ── Push notification routes ──
-router.post("/user/push-token", authMiddleware, registerPushToken);
-router.delete("/user/push-token", authMiddleware, unregisterPushToken);
-router.put("/user/notifications", authMiddleware, updateNotificationPreference);
-router.put("/user/call-ringtone", authMiddleware, updateCallRingtone);
+router.post("/user/push-token", authMiddleware, mutationLimiter, registerPushToken);
+router.delete("/user/push-token", authMiddleware, mutationLimiter, unregisterPushToken);
+router.put("/user/notifications", authMiddleware, mutationLimiter, updateNotificationPreference);
+router.put("/user/call-ringtone", authMiddleware, mutationLimiter, updateCallRingtone);
 
 // ── Contact & Phone routes ──
 router.post("/contacts/sync", authMiddleware, contactLimiter, syncContacts);
 router.post("/contacts/find", authMiddleware, contactLimiter, findUserByPhone);
-router.put("/user/phone", authMiddleware, updatePhoneNumber);
+router.put("/user/phone", authMiddleware, mutationLimiter, updatePhoneNumber);
 router.delete("/users/me", authMiddleware, deleteMyAccount);
 router.delete("/user/me", authMiddleware, deleteMyAccount);
 
 // ── End-to-End Encryption (E2EE) Key Directory ──
-router.put("/e2ee/keys", authMiddleware, publishE2EEKey);
+router.put("/e2ee/keys", authMiddleware, mutationLimiter, publishE2EEKey);
 router.get("/e2ee/backup", authMiddleware, getE2EEKeyBackup);
+router.put("/e2ee/backup", authMiddleware, mutationLimiter, updateE2EEKeyBackup);
 router.get("/e2ee/keys/:userId", authMiddleware, getUserPublicKey);
-router.post("/e2ee/keys/batch", authMiddleware, getBatchPublicKeys);
+router.post("/e2ee/keys/batch", authMiddleware, mutationLimiter, getBatchPublicKeys);
 router.get("/e2ee/conversations/:conversationId/keys", authMiddleware, getConversationKeys);
-router.put("/e2ee/conversations/:conversationId/keys", authMiddleware, setConversationKeys);
+router.put("/e2ee/conversations/:conversationId/keys", authMiddleware, mutationLimiter, setConversationKeys);
 
 // ── GIPHY routes ──
 router.get("/giphy/trending", authMiddleware, giphyLimiter, getTrendingGifs);

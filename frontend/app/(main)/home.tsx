@@ -834,7 +834,7 @@ const Home = () => {
                             <View style={styles.brandRow}>
                                 <View style={styles.brandBadge}>
                                     <Typo size={9.5} fontWeight="800" color={colors.neutral900} textProps={{ numberOfLines: 1 }}>
-                                        V4.2.1
+                                        BYDROP
                                     </Typo>
                                 </View>
                                 <View
@@ -1311,7 +1311,7 @@ const Home = () => {
                             );
                         })}
 
-                        {archivedConversations.length > 0 && (
+                        {(archivedConversations.length > 0 || filterCategory === "archived") && (
                             <TouchableOpacity
                                 style={[
                                     styles.filterChip,
@@ -1912,6 +1912,11 @@ const Home = () => {
                 }}
                 onPressReminder={(rem) => {
                     setShowRemindersModal(false);
+                    if (lockedChatIds.includes(rem.conversationId)) {
+                        BubblyAlert.alert("Locked Chat", "Unlock this chat in Secret Chat Vault to open it.");
+                        router.push("/(main)/vault");
+                        return;
+                    }
                     const targetConv = conversations.find((c) => c._id === rem.conversationId);
                     router.push({
                         pathname: "/(main)/conversation",

@@ -1,6 +1,6 @@
 import {
     StyleSheet, View, KeyboardAvoidingView,
-    Platform, ScrollView, Pressable,
+    ScrollView, Pressable,
     TouchableOpacity, ActivityIndicator, TextInput
 } from 'react-native'
 import { BubblyAlert } from "../../components/BubblyAlert"
@@ -16,7 +16,7 @@ import { useRouter } from "expo-router"
 import Button from "../../components/Button"
 import { useAuth } from "../../contexts/authContext"
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated'
-import GoogleIcon from "../../components/GoogleIcon"
+import { GoogleIcon } from "../../components/GoogleIcon"
 import { useGoogleAuth } from "../../hooks/useGoogleAuth"
 import AuthLegalFooter from "../../components/AuthLegalFooter"
 import { hapticTap } from "../../utils/haptics"
@@ -36,7 +36,7 @@ const Register = () => {
     const [isLoading, setIsLoading] = useState(false);
     const router = useRouter();
     const { signUp } = useAuth();
-    const { triggerGoogleSignIn, isLoading: isGoogleLoading } = useGoogleAuth();
+    const { triggerGoogleSignIn, isLoading: isGoogleLoading, isInDevelopment: isGoogleInDev } = useGoogleAuth();
 
     const handleSubmit = async () => {
         const cleanName = nameRef.current.trim();
@@ -255,22 +255,45 @@ const Register = () => {
 
                                 {/* Google Sign-In Button */}
                                 <TouchableOpacity
-                                    style={styles.googleBtn}
+                                    style={[
+                                        styles.googleBtn,
+                                        isGoogleInDev && styles.googleBtnInDev,
+                                    ]}
                                     onPress={() => {
-                                        hapticTap("heavy");
+                                        hapticTap(isGoogleInDev ? "light" : "heavy");
                                         triggerGoogleSignIn();
                                     }}
                                     activeOpacity={0.8}
                                     disabled={isGoogleLoading || isLoading}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={
+                                        isGoogleInDev
+                                            ? "Continue with Google, currently in development"
+                                            : "Continue with Google"
+                                    }
+                                    accessibilityState={{ disabled: isGoogleLoading || isLoading || isGoogleInDev }}
                                 >
                                     {isGoogleLoading ? (
                                         <ActivityIndicator size="small" color={colors.neutral800} />
                                     ) : (
                                         <>
-                                            <GoogleIcon size={20} />
-                                            <Typo size={15} fontWeight="700" color={colors.neutral800}>
+                                            <View style={isGoogleInDev ? styles.googleIconMuted : undefined}>
+                                                <GoogleIcon size={20} />
+                                            </View>
+                                            <Typo
+                                                size={15}
+                                                fontWeight="700"
+                                                color={isGoogleInDev ? colors.neutral500 : colors.neutral800}
+                                            >
                                                 Continue with Google
                                             </Typo>
+                                            {isGoogleInDev && (
+                                                <View style={styles.inDevBadge}>
+                                                    <Typo size={10} fontWeight="800" color={colors.neutral600} style={styles.inDevBadgeText}>
+                                                        IN DEV
+                                                    </Typo>
+                                                </View>
+                                            )}
                                         </>
                                     )}
                                 </TouchableOpacity>
@@ -410,6 +433,26 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.06,
         shadowRadius: 6,
         elevation: 2,
+    },
+    googleBtnInDev: {
+        backgroundColor: colors.neutral50,
+        borderColor: colors.neutral200,
+        borderStyle: "dashed",
+        shadowOpacity: 0,
+        elevation: 0,
+    },
+    googleIconMuted: {
+        opacity: 0.5,
+    },
+    inDevBadge: {
+        backgroundColor: colors.neutral200,
+        borderRadius: radius._6,
+        paddingHorizontal: 7,
+        paddingVertical: 2,
+        marginLeft: 2,
+    },
+    inDevBadgeText: {
+        letterSpacing: 0.6,
     },
 
     // Divider

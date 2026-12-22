@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
     ActivityIndicator,
     KeyboardAvoidingView,
@@ -60,14 +60,16 @@ export const ReportContentModal = ({
     const [description, setDescription] = useState("");
     const [alsoBlock, setAlsoBlock] = useState(false);
     const [submitting, setSubmitting] = useState(false);
+    const wasVisibleRef = useRef(visible);
 
     useEffect(() => {
-        if (visible) {
+        if (visible && !wasVisibleRef.current) {
             setCategory("spam");
             setDescription("");
             setAlsoBlock(false);
             setSubmitting(false);
         }
+        wasVisibleRef.current = visible;
     }, [visible]);
 
     const canBlockUser = Boolean(targetUserId) && targetType !== "group";

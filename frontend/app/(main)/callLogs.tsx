@@ -11,8 +11,8 @@ import {
     FlatList,
     StyleSheet,
     TouchableOpacity,
-    Platform,
     RefreshControl,
+    Platform,
 } from "react-native";
 import { BubblyAlert } from "../../components/BubblyAlert";
 import { useRouter } from "expo-router";
@@ -81,8 +81,15 @@ const CallLogsScreen = () => {
         }
     }, []);
 
-    useEffect(() => {
+    const callKeyExtractor = useCallback((item: CallLogItem, idx: number) => item._id || `call-${idx}`, []);
+
+    const handleRefreshCalls = useCallback(() => {
+        setRefreshing(true);
         fetchHistory();
+    }, [fetchHistory]);
+
+    useEffect(() => {
+        Promise.resolve().then(fetchHistory);
 
         const ringingHandler = (data: any) => {
             if (!redialTargetRef.current) return;
@@ -118,14 +125,7 @@ const CallLogsScreen = () => {
         onCallRinging(ringingHandler);
         onCallFailed(failedHandler);
 
-        const callKeyExtractor = useCallback((item: CallLogItem, idx: number) => item._id || `call-${idx}`, []);
-
-    const handleRefreshCalls = useCallback(() => {
-        setRefreshing(true);
-        fetchHistory();
-    }, [fetchHistory]);
-
-    return () => {
+        return () => {
             if (redialTimerRef.current) {
                 clearTimeout(redialTimerRef.current);
                 redialTimerRef.current = null;
@@ -188,13 +188,6 @@ const CallLogsScreen = () => {
             lastWeek: "ddd h:mm A",
             sameElse: "MMM D, h:mm A",
         });
-
-        const callKeyExtractor = useCallback((item: CallLogItem, idx: number) => item._id || `call-${idx}`, []);
-
-    const handleRefreshCalls = useCallback(() => {
-        setRefreshing(true);
-        fetchHistory();
-    }, [fetchHistory]);
 
     return (
             <View style={styles.callRow}>
@@ -270,13 +263,6 @@ const CallLogsScreen = () => {
             </View>
         );
     }, [currentUser, handleRedial]);
-
-    const callKeyExtractor = useCallback((item: CallLogItem, idx: number) => item._id || `call-${idx}`, []);
-
-    const handleRefreshCalls = useCallback(() => {
-        setRefreshing(true);
-        fetchHistory();
-    }, [fetchHistory]);
 
     return (
         <ScreenWrapper backgroundColor={colors.white} style={{ backgroundColor: colors.white }}>

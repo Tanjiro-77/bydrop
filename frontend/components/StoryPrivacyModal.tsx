@@ -5,7 +5,7 @@
  * Syncs with User.privacy.storyHiddenFrom via `updatePrivacy` + `persistPreferencesPatch`.
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
     ActivityIndicator,
     Modal,
@@ -43,11 +43,18 @@ export const StoryPrivacyModal: React.FC<StoryPrivacyModalProps> = ({
     const [saving, setSaving] = useState(false);
     const [search, setSearch] = useState("");
     const [draftIds, setDraftIds] = useState<string[]>(selectedIds);
+    const wasVisibleRef = useRef(visible);
 
     useEffect(() => {
-        if (!visible) return;
-        setDraftIds(selectedIds || []);
-        setSearch("");
+        if (!visible) {
+            wasVisibleRef.current = false;
+            return;
+        }
+        if (!wasVisibleRef.current) {
+            setDraftIds(selectedIds || []);
+            setSearch("");
+        }
+        wasVisibleRef.current = visible;
         setLoading(true);
         const timer = setTimeout(() => setLoading(false), 5000);
         const handler = (res: any) => {
@@ -167,7 +174,7 @@ export const StoryPrivacyModal: React.FC<StoryPrivacyModalProps> = ({
                                             <Typo size={14} fontWeight="700" color={colors.neutral900} textProps={{ numberOfLines: 1 }}>
                                                 {c.name}
                                             </Typo>
-                                            {c.email && (
+                                            {Boolean(c.email) && (
                                                 <Typo size={11.5} color={colors.neutral400} textProps={{ numberOfLines: 1 }}>
                                                     {c.email}
                                                 </Typo>

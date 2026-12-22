@@ -39,6 +39,8 @@ import {
 export const NOTIF_PREF_KEY = "bydrop_notifications_enabled";
 export const SOUND_PREF_KEY = "bydrop_sound_enabled";
 export const APP_LOCK_PREF_KEY = "bydrop_app_lock_enabled";
+export const appLockKeyForUser = (userId?: string | null) =>
+    userId ? `${APP_LOCK_PREF_KEY}_${userId}` : APP_LOCK_PREF_KEY;
 export const PRIVACY_PREFS_KEY = "@bydrop_privacy_prefs_v1";
 export const STORAGE_PREFS_KEY = "@bydrop_storage_prefs";
 const GLOBAL_BUNDLE_KEY = "@bydrop_settings_bundle_global_v1";
@@ -96,6 +98,19 @@ const DEFAULT_BUNDLE: UserPreferencesBundle = {
 let memoryBundle: UserPreferencesBundle | null = null;
 let cloudSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
+export async function clearPreferencesSession(): Promise<void> {
+    if (cloudSyncTimer) {
+        clearTimeout(cloudSyncTimer);
+        cloudSyncTimer = null;
+    }
+    memoryBundle = null;
+    await AsyncStorage.multiRemove([
+        GLOBAL_BUNDLE_KEY,
+        APP_LOCK_PREF_KEY,
+        "@bydrop_incoming_ringtone_v1",
+    ]).catch(() => {});
+}
+
 function safeParseJson<T>(raw: string | null | undefined, fallback: T): T {
     if (!raw) return fallback;
     try {
@@ -149,7 +164,7 @@ export async function loadEffectivePreferences(userId?: string | null): Promise<
         userId ? AsyncStorage.getItem(userBundleKey(userId)) : Promise.resolve(null),
         AsyncStorage.getItem(NOTIF_PREF_KEY),
         AsyncStorage.getItem(SOUND_PREF_KEY),
-        AsyncStorage.getItem(APP_LOCK_PREF_KEY),
+        AsyncStorage.getItem(userId ? appLockKeyForUser(userId) : APP_LOCK_PREF_KEY),
         initHapticStrength(true),
         initIncomingRingtone(),
         getChatAppearance(),
@@ -224,6 +239,7 @@ async function applyBundleToLocalKeys(bundle: UserPreferencesBundle, userId?: st
     const tasks: Promise<any>[] = [
         AsyncStorage.setItem(NOTIF_PREF_KEY, String(bundle.notificationsEnabled)),
         AsyncStorage.setItem(SOUND_PREF_KEY, String(bundle.soundEnabled)),
+        AsyncStorage.setItem(userId ? appLockKeyForUser(userId) : APP_LOCK_PREF_KEY, String(bundle.appLockEnabled)),
         AsyncStorage.setItem(APP_LOCK_PREF_KEY, String(bundle.appLockEnabled)),
         AsyncStorage.setItem(PRIVACY_PREFS_KEY, JSON.stringify(bundle.privacy)),
         AsyncStorage.setItem(GLOBAL_BUNDLE_KEY, bundleJson),
@@ -295,6 +311,9 @@ export async function persistPreferencesPatch(
     }
     if (patch.appLockEnabled !== undefined) {
         writeTasks.push(AsyncStorage.setItem(APP_LOCK_PREF_KEY, String(next.appLockEnabled)));
+        if (userId) {
+            writeTasks.push(AsyncStorage.setItem(appLockKeyForUser(userId), String(next.appLockEnabled)));
+        }
     }
     if (patch.hapticStrength !== undefined) {
         writeTasks.push(setHapticStrength(next.hapticStrength));
@@ -333,8 +352,10 @@ export async function persistPreferencesPatch(
 
     if (options?.syncToCloud !== false) {
         if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+        const capturedToken = options?.authToken;
         cloudSyncTimer = setTimeout(() => {
-            pushPreferencesToServer(next, options?.authToken).catch(() => {});
+            cloudSyncTimer = null;
+            pushPreferencesToServer(next, capturedToken).catch(() => {});
         }, 220);
     }
 

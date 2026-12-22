@@ -30,6 +30,7 @@ import {
     newMessage,
     onCallEnded,
     onCallIncoming,
+    onCallRinging,
     onSocketConnectionChange,
 } from "../socket/socketEvents";
 import {
@@ -108,8 +109,9 @@ export const RealtimeNotifier = () => {
     const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const appStateRef = useRef<AppStateStatus>(AppState.currentState);
     const segmentsRef = useRef(segments);
-    segmentsRef.current = segments;
-
+    useEffect(() => {
+        segmentsRef.current = segments;
+    }, [segments]);
     const swipeDismissResponder = useRef(
         PanResponder.create({
             onMoveShouldSetPanResponder: (_, gs) => gs.dy < -10 || Math.abs(gs.dx) > 22,
@@ -221,7 +223,7 @@ export const RealtimeNotifier = () => {
     // Global real-time message & incoming call listeners (bound persistently via socketEvents)
     useEffect(() => {
         if (!user) {
-            setBanner(null);
+            Promise.resolve().then(() => setBanner(null));
             return;
         }
 
@@ -238,6 +240,26 @@ export const RealtimeNotifier = () => {
 
         const handleGlobalCallEnded = (data: { callId?: string }) => {
             clearDeliveredCallNotifications(data?.callId).catch(() => {});
+        };
+
+        const handleGlobalCallRinging = (data: any) => {
+            // Only open callScreen from here when the user is NOT already inside conversation/callScreen
+            const curPath = segmentsRef.current.join("/");
+            if (curPath.includes("callScreen") || curPath.includes("conversation")) return;
+            if (!data?.callId) return;
+            router.push({
+                pathname: "/(main)/callScreen",
+                params: {
+                    callId: String(data.callId),
+                    kind: String(data.kind || "voice"),
+                    conversationId: String(data.conversationId || ""),
+                    remoteUserName: String(data.calleeName || data.caller?.name || "Calling..."),
+                    remoteUserAvatar: String(data.calleeAvatar || ""),
+                    isOutgoing: "true",
+                    ...(data.e2eeMediaKey ? { e2eeMediaKey: String(data.e2eeMediaKey) } : {}),
+                    ...(data.e2eeMediaSalt ? { e2eeMediaSalt: String(data.e2eeMediaSalt) } : {}),
+                },
+            });
         };
 
         const handleGlobalMessage = async (res: ResponseProps) => {
@@ -354,29 +376,36 @@ export const RealtimeNotifier = () => {
 
         onCallIncoming(handleGlobalIncomingCall);
         onCallEnded(handleGlobalCallEnded);
+        onCallRinging(handleGlobalCallRinging);
         newMessage(handleGlobalMessage);
 
         return () => {
             onCallIncoming(handleGlobalIncomingCall, true);
             onCallEnded(handleGlobalCallEnded, true);
+            onCallRinging(handleGlobalCallRinging, true);
             newMessage(handleGlobalMessage, true);
             if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
         };
-    }, [user, launchIncomingCall]);
+    }, [user, launchIncomingCall, router]);
 
     if (!user || !banner) return null;
 
     const handleOpenBanner = () => {
         const current = banner;
+        if (dismissTimerRef.current) {
+            clearTimeout(dismissTimerRef.current);
+            dismissTimerRef.current = null;
+        }
         setBanner(null);
         hapticTap("medium");
         if (!current) return;
 
-        const participantsPayload = current.senderId
+        const isGroup = current.conversationType === "group";
+        const participantsPayload = !isGroup && current.senderId
             ? JSON.stringify([
                   {
                       _id: current.senderId,
-                      name: current.conversationName || current.title,
+                      name: current.title,
                       avatar: current.avatar || "",
                   },
               ])

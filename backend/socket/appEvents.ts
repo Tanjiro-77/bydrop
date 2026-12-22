@@ -35,13 +35,29 @@ async function hydrateStoryViewers(viewers: any[]) {
 }
 
 async function emitStoryFeedUpdated(io: SocketIOServer, userId: string) {
-    const convos = await Conversation.find({ participants: userId }).select("participants").lean();
-    const targets = new Set<string>([userId]);
+    const [me, convos] = await Promise.all([
+        User.findById(userId).select("blockedUsers privacy").lean(),
+        Conversation.find({ participants: userId }).select("participants type").lean(),
+    ]);
+    const myBlocked = new Set((me?.blockedUsers || []).map((id: any) => id.toString()));
+    const hiddenFrom = new Set(((me as any)?.privacy?.storyHiddenFrom || []).map((id: any) => id.toString()));
+    const storyPrivacy = (me as any)?.privacy?.storyPrivacy || "contacts";
+
+    const candidateIds = new Set<string>();
     for (const c of convos) {
+        if (storyPrivacy === "contacts" && c.type !== "direct") continue;
         for (const p of c.participants || []) {
-            targets.add(p.toString());
+            const pid = p.toString();
+            if (pid === userId || myBlocked.has(pid) || hiddenFrom.has(pid)) continue;
+            candidateIds.add(pid);
         }
     }
+    const targetUsers = candidateIds.size > 0
+        ? await User.find({ _id: { $in: Array.from(candidateIds) }, blockedUsers: { $ne: userId } })
+              .select("_id")
+              .lean()
+        : [];
+    const targets = new Set<string>([userId, ...targetUsers.map((u) => u._id.toString())]);
     for (const targetId of targets) {
         io.to(userRoom(targetId)).emit("storyFeedUpdated", { userId });
     }
@@ -152,6 +168,7 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
     socket.on("blockUser", async (data: { targetUserId: string; block: boolean }) => {
         try {
             if (!data?.targetUserId || !isValidObjectId(data.targetUserId)) throw new Error("Invalid user");
+            if (typeof data.block !== "boolean") throw new Error("block must be a boolean");
             if (data.targetUserId === userId) throw new Error("You cannot block yourself");
             if (data.block) {
                 await User.findByIdAndUpdate(userId, { $addToSet: { blockedUsers: data.targetUserId } });
@@ -202,9 +219,20 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
             if (!category) {
                 throw new Error("Invalid category");
             }
-            if (data.targetUserId && !isValidObjectId(data.targetUserId)) throw new Error("Invalid user ID");
-            if (data.targetMessageId && !isValidObjectId(data.targetMessageId)) throw new Error("Invalid message ID");
-            if (data.targetConversationId && !isValidObjectId(data.targetConversationId)) throw new Error("Invalid conversation ID");
+            if (data?.targetUserId && !isValidObjectId(data.targetUserId)) throw new Error("Invalid user ID");
+            if (data?.targetMessageId && !isValidObjectId(data.targetMessageId)) throw new Error("Invalid message ID");
+            if (data?.targetConversationId && !isValidObjectId(data.targetConversationId)) throw new Error("Invalid conversation ID");
+            if (targetType === "user") {
+                if (!data.targetUserId) throw new Error("Target user ID is required");
+                const exists = await User.exists({ _id: data.targetUserId });
+                if (!exists) throw new Error("Reported user not found");
+            }
+            if (targetType === "group" && !data.targetConversationId) {
+                throw new Error("Target conversation ID is required");
+            }
+            if (targetType === "message" && !data.targetMessageId) {
+                throw new Error("Target message ID is required");
+            }
 
             if (data.targetConversationId) {
                 const isMember = await Conversation.exists({ _id: data.targetConversationId, participants: userId });
@@ -435,9 +463,17 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
                 throw new Error("Scheduled message text must be between 1 and 5,000 characters");
             }
             const sendAt = new Date(data.sendAt);
+            const maxFutureMs = 365 * 24 * 60 * 60 * 1000;
             if (Number.isNaN(sendAt.getTime()) || sendAt.getTime() < Date.now() + 15_000) {
                 throw new Error("Pick a time at least 15 seconds in the future");
             }
+            if (sendAt.getTime() > Date.now() + maxFutureMs) {
+                throw new Error("Scheduled time cannot be more than 1 year in the future");
+            }
+            assertRateLimit(`sched:${userId}`, 20, 60_000);
+            const safeTimezone = typeof data.timezone === "string" && data.timezone.trim()
+                ? data.timezone.trim().slice(0, 64)
+                : "UTC";
 
             if (data.id) {
                 if (!isValidObjectId(data.id)) throw new Error("Invalid scheduled message ID");
@@ -445,10 +481,23 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
                 if (!existing || existing.conversationId.toString() !== data.conversationId) {
                     throw new Error("Scheduled message not found");
                 }
-                existing.content = trimmedContent;
+                if (existing.isEncrypted) {
+                    // Never overwrite encrypted message content with plaintext
+                    if (isEncrypted && data.e2ee) {
+                        existing.content = "";
+                        existing.e2ee = {
+                            v: Number(data.e2ee.v || 1),
+                            alg: String(data.e2ee.alg || "x25519-xsalsa20poly1305"),
+                            iv: String(data.e2ee.iv),
+                            ciphertext: String(data.e2ee.ciphertext),
+                            keyVersion: typeof data.e2ee.keyVersion === "number" ? data.e2ee.keyVersion : 1,
+                        };
+                    }
+                } else {
+                    existing.content = trimmedContent;
+                }
                 existing.sendAt = sendAt;
-                existing.timezone = data.timezone || existing.timezone;
-                // Preserve existing E2EE fields on edit (can't change encryption status after scheduling)
+                existing.timezone = safeTimezone || existing.timezone;
                 await existing.save();
                 socket.emit("scheduleMessage", { success: true, data: existing });
                 return;
@@ -526,7 +575,7 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
     }) => {
         try {
             assertRateLimit(`story:${userId}`, 20, 60_000);
-            if (!["text", "image", "video"].includes(data.type)) throw new Error("Invalid story type");
+            if (!data || !["text", "image", "video"].includes(data.type)) throw new Error("Invalid story type");
             if (data.type === "text" && !data.text?.trim()) throw new Error("Enter status text");
             if ((data.type === "image" || data.type === "video") && (!data.mediaUrl || !/^https:\/\/.+/i.test(data.mediaUrl.trim()))) {
                 throw new Error("Valid HTTPS media URL is required");
@@ -603,8 +652,13 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
                     }
                 }
             }
-            const stories = await Story.find({ expiresAt: { $gt: new Date() } })
+            const allowedAuthorIds = Array.from(new Set([userId, ...Array.from(directPartnerIds)]));
+            const stories = await Story.find({
+                expiresAt: { $gt: new Date() },
+                userId: { $in: allowedAuthorIds },
+            })
                 .sort({ createdAt: -1 })
+                .limit(200)
                 .populate({ path: "userId", select: "name avatar privacy blockedUsers" })
                 .lean();
 
@@ -673,6 +727,7 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
 
     socket.on("viewStory", async (data: { storyId: string }) => {
         try {
+            assertRateLimit(`story_reply:${userId}`, 20, 60_000);
             if (!data?.storyId || !isValidObjectId(data.storyId)) {
                 socket.emit("viewStory", { success: false, msg: "Invalid status" });
                 return;
@@ -712,6 +767,7 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
 
     socket.on("reactToStory", async (data: { storyId: string; emoji: string }) => {
         try {
+            assertRateLimit(`story_react:${userId}`, 30, 60_000);
             if (!data?.storyId || !isValidObjectId(data.storyId) || typeof data?.emoji !== "string" || !data.emoji.trim()) {
                 socket.emit("reactToStory", { success: false, msg: "Invalid story reaction" });
                 return;
@@ -745,6 +801,7 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
 
     socket.on("replyToStory", async (data: { storyId: string; content?: string; text?: string }) => {
         try {
+            assertRateLimit(`story_reply:${userId}`, 20, 60_000);
             if (!data?.storyId || !isValidObjectId(data.storyId)) {
                 throw new Error("Invalid status");
             }
@@ -820,6 +877,7 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
 
     socket.on("deleteStory", async (data: { storyId: string }) => {
         try {
+            assertRateLimit(`story_reply:${userId}`, 20, 60_000);
             if (!data?.storyId || !isValidObjectId(data.storyId)) {
                 socket.emit("deleteStory", { success: false, msg: "Not found" });
                 return;

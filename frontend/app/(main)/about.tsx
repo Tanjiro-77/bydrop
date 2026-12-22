@@ -28,14 +28,17 @@ import BrandIcon from "../../components/BrandIcon";
 import { scale, verticalScale } from "../../utils/styling";
 import { HapticKind, hapticTap } from "../../utils/haptics";
 
+const APP_VERSION: string = Constants.expoConfig?.version ?? "5.0.1";
 const GITHUB_URL = "https://github.com/Tanjiro-77/bydrop-chat";
 const BUG_REPORT_URL =
-    "mailto:arnavkhari.77@gmail.com?subject=Bydrop%20v4.2.1%20Bug%20Report&body=Describe%20the%20bug%20you%20encountered%3A%0A%0A";
+    `mailto:arnavkhari.77@gmail.com?subject=Bydrop%20v${APP_VERSION}%20Bug%20Report&body=Describe%20the%20bug%20you%20encountered%3A%0A%0A`;
 const FEEDBACK_EMAIL =
-    "mailto:arnavkhari.77@gmail.com?subject=Bydrop%20v4.2.1%20Feedback&body=Hi%20Arnav%2C%0A%0A";
-
-const APP_VERSION: string = Constants.expoConfig?.version ?? "4.2.1";
-const BUILD_NUM = Platform.OS === "android" ? "12" : "11";
+    `mailto:arnavkhari.77@gmail.com?subject=Bydrop%20v${APP_VERSION}%20Feedback&body=Hi%20Arnav%2C%0A%0A`;
+const BUILD_NUM = String(
+    Platform.OS === "android"
+        ? (Constants.expoConfig?.android?.versionCode ?? 13)
+        : (Constants.expoConfig?.ios?.buildNumber ?? "13")
+);
 
 interface TechItem {
     id: string;
@@ -164,7 +167,7 @@ const BENTO_PILLARS: {
         subtitle: "X25519 Shield",
         specTitle: "End-to-End Encrypted By Design",
         specBody:
-            "Messages, media, and voice notes are encrypted on-device with X25519 + XSalsa20-Poly1305, calls use Agora AES-128-GCM2, plus 60-digit Safety Numbers, 4-digit Secret Vault PIN, and Biometric App Lock.",
+            "Messages, media, and voice notes are encrypted on-device with X25519 + XSalsa20-Poly1305, plus 60-digit Safety Numbers, 4-digit Secret Vault PIN, and App Lock.",
         badgeBg: "#dcfce7",
         accent: "#16a34a",
         icon: <Icons.ShieldCheck size={verticalScale(17)} color="#15803d" weight="fill" />,
@@ -201,7 +204,7 @@ const FLAGSHIP_FEATURES: FlagshipFeature[] = [
     { id: 16, title: "Focus Quiet Mode", subtitle: "Timed Do-Not-Disturb suppressing foreground pings", tip: "Tap the Moon icon on Home header to enable timed focus.", category: "privacy", emoji: "🌙" },
     { id: 17, title: "Bubble Corner Studio", subtitle: "Pill, Classic & Sharp corners plus font scaling", tip: "Customize live chat preview in Settings -> Bubble Studio.", category: "media", emoji: "🎨" },
     { id: 18, title: "Privacy Notification Shield", subtitle: "Mask sender & message previews on banners", tip: "Toggle Hide Notification Preview in Settings -> Privacy.", category: "privacy", emoji: "🛡️" },
-    { id: 19, title: "Story Studio Typography", subtitle: "7 gradient presets, fonts & mood stickers", tip: "Tap + on the Stories bar to customize text or photo stories.", category: "media", emoji: "✨" },
+    { id: 19, title: "Story Studio Typography", subtitle: "9 gradient presets, fonts & mood stickers", tip: "Tap + on the Stories bar to customize text or photo stories.", category: "media", emoji: "✨" },
     { id: 20, title: "Quick Jump & Offline Outbox", subtitle: "Instant chat switcher & resilient send queue", tip: "Tap the Lightning button on Home to jump anywhere fast.", category: "messaging", emoji: "🚀" },
 ];
 
@@ -227,7 +230,7 @@ const openLink = async (url: string) => {
         if (supported) {
             await Linking.openURL(url);
         }
-    } catch (_) {}
+    } catch {}
 };
 
 const getIcon = (key: string) => (SimpleIcons as any)[key];
@@ -414,7 +417,7 @@ export default function AboutScreen() {
             await Share.share({
                 message: `Check out Bydrop v${APP_VERSION} — real-time messaging, background & lock-screen push alerts, Agora HD voice & video calls, Story Studio, and 20 flagship chat tools built by Arnav: ${GITHUB_URL}`,
             });
-        } catch (_) {}
+        } catch {}
     };
 
     const handleCopyBuildInfo = async () => {
@@ -425,7 +428,7 @@ export default function AboutScreen() {
             setCopiedBuild(true);
             if (timerRef.current) clearTimeout(timerRef.current);
             timerRef.current = setTimeout(() => setCopiedBuild(false), 2000);
-        } catch (_) {
+        } catch {
             hapticTap("error");
         }
     };
@@ -838,7 +841,7 @@ export default function AboutScreen() {
                             <View style={styles.emptyFeatures}>
                                 <Icons.MagnifyingGlass size={24} color={subtleTextColor} />
                                 <Typo size={13} fontWeight="600" color={subtleTextColor}>
-                                    No features match "{featureQuery}"
+                                    No features match &quot;{featureQuery}&quot;
                                 </Typo>
                             </View>
                         ) : (

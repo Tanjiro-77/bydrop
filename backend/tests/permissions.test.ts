@@ -17,6 +17,7 @@ describe("Permissions & Privacy Utilities", () => {
         const conversation = {
             type: "group",
             permissions: { sendMessages: "admins" },
+            participants: ["user1", "admin1", "creator1"],
             admins: ["admin1"],
             createdBy: "creator1",
         };

@@ -14,7 +14,11 @@ const scheduledMessageSchema = new mongoose.Schema({
         index: true,
     },
     content: { type: String, default: "" },
-    type: { type: String, default: "text" },
+    type: {
+        type: String,
+        enum: ["text", "image", "video", "voice", "file", "location", "gif", "announcement", "checklist"],
+        default: "text",
+    },
     attachement: String,
     attachmentMeta: mongoose.Schema.Types.Mixed,
     location: mongoose.Schema.Types.Mixed,
@@ -29,6 +33,7 @@ const scheduledMessageSchema = new mongoose.Schema({
         index: true,
     },
     sentMessageId: { type: mongoose.Schema.Types.ObjectId, ref: "Message" },
+    retryCount: { type: Number, default: 0 },
     error: String,
     // ── E2EE Fields ──
     isEncrypted: {

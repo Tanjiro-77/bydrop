@@ -1,7 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
     KeyboardAvoidingView,
-    Platform,
     ScrollView,
     StyleSheet,
     TouchableOpacity,
@@ -30,14 +29,9 @@ const CompleteProfileScreen = () => {
     const { user, updateUserPhone, signOut } = useAuth();
     const router = useRouter();
 
-    const [phoneNumber, setPhoneNumber] = useState(user?.phoneNumber || "");
-    const [email, setEmail] = useState(user?.email || "");
+    const [phoneNumber, setPhoneNumber] = useState(() => user?.phoneNumber || "");
+    const [email, setEmail] = useState(() => user?.email || "");
     const [isSaving, setIsSaving] = useState(false);
-
-    useEffect(() => {
-        if (user?.phoneNumber) setPhoneNumber(user.phoneNumber);
-        if (user?.email) setEmail(user.email);
-    }, [user?.phoneNumber, user?.email]);
 
     const missingEmail = !user?.email?.trim();
     const missingPhone = !user?.phoneNumber?.trim();

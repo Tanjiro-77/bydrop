@@ -17,7 +17,7 @@ export async function getMembership(conversationId: string, userId: string) {
 }
 
 export function isGroupAdmin(conversation: any, userId: string) {
-    if (Array.isArray(conversation.participants) && !conversation.participants.some((p: Types.ObjectId) => p.toString() === userId.toString())) {
+    if (!Array.isArray(conversation.participants) || !conversation.participants.some((p: Types.ObjectId) => p.toString() === userId.toString())) {
         return false;
     }
     return conversation.admins?.some((p: Types.ObjectId) => p.toString() === userId.toString())
@@ -63,9 +63,17 @@ export function sanitizeLastSeen(viewerId: string, target: any, isContact: boole
     if (visibility === "contacts" && !isContact && viewerId !== target._id.toString()) {
         return { isOnline: false, lastSeen: null, hidden: true };
     }
+    const lastSeenDate = target.lastSeen instanceof Date
+        ? target.lastSeen
+        : target.lastSeen
+        ? new Date(target.lastSeen)
+        : null;
+    const lastSeenIso = lastSeenDate && !Number.isNaN(lastSeenDate.getTime())
+        ? lastSeenDate.toISOString()
+        : null;
     return {
         isOnline: target.isOnline || false,
-        lastSeen: target.lastSeen ? target.lastSeen.toISOString() : null,
+        lastSeen: lastSeenIso,
         hidden: false,
     };
 }

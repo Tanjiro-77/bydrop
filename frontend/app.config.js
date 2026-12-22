@@ -3,9 +3,7 @@ const path = require("path");
 const baseConfig = require("./app.json");
 
 const EXTRA_PLUGINS = [
-  "@sentry/react-native",
   "expo-secure-store",
-  // "./plugins/withAndroidHardening.js",
 ];
 
 function resolveExistingFile(candidatePath) {
@@ -41,9 +39,14 @@ module.exports = ({ config } = {}) => {
     delete androidConfig.googleServicesFile;
   }
 
-  const mergedPlugins = Array.from(
-    new Set([...(sourceExpo.plugins || []), ...EXTRA_PLUGINS])
-  );
+  const existingPlugins = sourceExpo.plugins || [];
+  const mergedPlugins = [...existingPlugins];
+  for (const p of EXTRA_PLUGINS) {
+    const exists = existingPlugins.some((entry) =>
+      Array.isArray(entry) ? entry[0] === p : entry === p
+    );
+    if (!exists) mergedPlugins.push(p);
+  }
 
   return {
     expo: {

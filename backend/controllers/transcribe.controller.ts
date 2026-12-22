@@ -253,7 +253,7 @@ export async function transcribeAudio(req: AuthRequest, res: Response): Promise<
             return;
         }
 
-        const messageDoc = await Message.findById(messageId).select("conversationId voiceUrl transcript isDeleted isEncrypted content");
+        const messageDoc = await Message.findById(messageId).select("conversationId voiceUrl transcript isDeleted isEncrypted expiresAt isViewOnce content");
         if (!messageDoc) {
             res.status(404).json({ success: false, msg: "Voice message not found" });
             return;
@@ -265,6 +265,14 @@ export async function transcribeAudio(req: AuthRequest, res: Response): Promise<
         }
         if (messageDoc.isDeleted) {
             res.status(400).json({ success: false, msg: "Message was deleted" });
+            return;
+        }
+        if ((messageDoc as any).expiresAt && new Date((messageDoc as any).expiresAt).getTime() <= Date.now()) {
+            res.status(400).json({ success: false, msg: "Message has expired" });
+            return;
+        }
+        if ((messageDoc as any).isViewOnce) {
+            res.status(400).json({ success: false, msg: "View-once voice notes cannot be transcribed" });
             return;
         }
         if ((messageDoc as any).isEncrypted) {
@@ -300,7 +308,10 @@ export async function transcribeAudio(req: AuthRequest, res: Response): Promise<
         let audioBuffer: ArrayBuffer;
         let contentType: string | null = null;
         try {
-            const audioRes = await fetch(targetUrl, { signal: downloadController.signal });
+            const audioRes = await fetch(targetUrl, { signal: downloadController.signal, redirect: "manual" });
+            if (audioRes.status >= 300 && audioRes.status < 400) {
+                throw new Error("Audio redirect is not permitted");
+            }
             if (!audioRes.ok) {
                 throw new Error(`Could not download audio (${audioRes.status})`);
             }
@@ -310,7 +321,32 @@ export async function transcribeAudio(req: AuthRequest, res: Response): Promise<
                 res.status(413).json({ success: false, msg: "Audio file is too large to transcribe" });
                 return;
             }
-            audioBuffer = await audioRes.arrayBuffer();
+            // Stream with a strict byte cap so chunked responses cannot OOM the server
+            if (audioRes.body) {
+                const reader = audioRes.body.getReader();
+                const chunks: Uint8Array[] = [];
+                let total = 0;
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    total += value.byteLength;
+                    if (total > MAX_AUDIO_BYTES) {
+                        await reader.cancel().catch(() => {});
+                        res.status(413).json({ success: false, msg: "Audio file is too large to transcribe" });
+                        return;
+                    }
+                    chunks.push(value);
+                }
+                const combined = new Uint8Array(total);
+                let offset = 0;
+                for (const chunk of chunks) {
+                    combined.set(chunk, offset);
+                    offset += chunk.byteLength;
+                }
+                audioBuffer = combined.buffer;
+            } else {
+                audioBuffer = await audioRes.arrayBuffer();
+            }
             if (audioBuffer.byteLength > MAX_AUDIO_BYTES || audioBuffer.byteLength === 0) {
                 res.status(400).json({ success: false, msg: "Invalid or oversized audio file" });
                 return;
@@ -320,54 +356,67 @@ export async function transcribeAudio(req: AuthRequest, res: Response): Promise<
         }
 
         const { ext, mime } = resolveExtensionAndMime(targetUrl, contentType);
+        const candidates: Array<"groq" | "gemini" | "openai" | "deepgram"> = [];
+        if (cleanApiKey(process.env.GROQ_API_KEY)) candidates.push("groq");
+        if (getGeminiApiKey()) candidates.push("gemini");
+        if (cleanApiKey(process.env.OPENAI_API_KEY)) candidates.push("openai");
+        if (cleanApiKey(process.env.DEEPGRAM_API_KEY)) candidates.push("deepgram");
+
         let transcript = "";
-
-        if (provider === "groq") {
-            transcript = await callOpenAiCompatibleStt({
-                endpoint: "https://api.groq.com/openai/v1/audio/transcriptions",
-                apiKey: process.env.GROQ_API_KEY!.trim(),
-                model: "whisper-large-v3-turbo",
-                buffer: audioBuffer,
-                ext,
-                mime,
-            });
-        } else if (provider === "openai") {
-            transcript = await callOpenAiCompatibleStt({
-                endpoint: "https://api.openai.com/v1/audio/transcriptions",
-                apiKey: process.env.OPENAI_API_KEY!.trim(),
-                model: "whisper-1",
-                buffer: audioBuffer,
-                ext,
-                mime,
-            });
-        } else if (provider === "gemini") {
-            transcript = await callGeminiStt(
-                getGeminiApiKey(),
-                audioBuffer,
-                mime
-            );
-        } else if (provider === "deepgram") {
-            transcript = await callDeepgramStt(process.env.DEEPGRAM_API_KEY!.trim(), audioBuffer, mime);
+        let usedProvider: "groq" | "gemini" | "openai" | "deepgram" = provider;
+        let lastErr: unknown = null;
+        for (const p of candidates) {
+            try {
+                if (p === "groq") {
+                    transcript = await callOpenAiCompatibleStt({
+                        endpoint: "https://api.groq.com/openai/v1/audio/transcriptions",
+                        apiKey: process.env.GROQ_API_KEY!.trim(),
+                        model: "whisper-large-v3-turbo",
+                        buffer: audioBuffer,
+                        ext,
+                        mime,
+                    });
+                } else if (p === "openai") {
+                    transcript = await callOpenAiCompatibleStt({
+                        endpoint: "https://api.openai.com/v1/audio/transcriptions",
+                        apiKey: process.env.OPENAI_API_KEY!.trim(),
+                        model: "whisper-1",
+                        buffer: audioBuffer,
+                        ext,
+                        mime,
+                    });
+                } else if (p === "gemini") {
+                    transcript = await callGeminiStt(getGeminiApiKey(), audioBuffer, mime);
+                } else if (p === "deepgram") {
+                    transcript = await callDeepgramStt(process.env.DEEPGRAM_API_KEY!.trim(), audioBuffer, mime);
+                }
+                usedProvider = p;
+                lastErr = null;
+                break;
+            } catch (err) {
+                lastErr = err;
+            }
         }
+        if (lastErr) throw lastErr;
 
-        const finalTranscript = transcript.trim();
+        const finalTranscript = transcript.trim().slice(0, 4000);
         if (!finalTranscript) {
             res.json({
                 success: true,
-                data: { transcript: "", emptySpeech: true, cached: false, provider },
+                data: { transcript: "", emptySpeech: true, cached: false, provider: usedProvider },
             });
             return;
         }
 
         if (messageDoc) {
             await Message.findByIdAndUpdate(messageDoc._id, {
-                $set: { transcript: finalTranscript.slice(0, 4000) },
+                $set: { transcript: finalTranscript },
             }).catch(() => {});
         }
 
         res.json({
             success: true,
-            data: { transcript: finalTranscript, cached: false, provider },
+            data: { transcript: finalTranscript, cached: false, provider: usedProvider },
         });
     } catch (error: any) {
         console.error("transcribeAudio error:", error?.name === "AbortError" ? "Timeout" : "Transcription failed");

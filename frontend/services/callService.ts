@@ -100,6 +100,7 @@ export const getAgoraToken = async (
         if (!ok) {
             return {
                 success: false,
+                code: data?.code,
                 msg: data?.msg || "Failed to get Agora token",
             };
         }

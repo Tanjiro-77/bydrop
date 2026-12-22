@@ -470,7 +470,7 @@ export async function registerForPushNotificationsAsync(
                     token: pushToken,
                     detail: `Backend rejected push token (${res.status}). ${body.slice(0, 80)}`,
                 });
-                return pushToken;
+                return null;
             }
             initIncomingRingtone()
                 .then((ringtoneId) => syncCallRingtoneToBackend(ringtoneId, jwt))
@@ -547,7 +547,7 @@ export async function syncNotificationPreference(enabled: boolean): Promise<void
         const jwt = await getAuthToken();
         if (!jwt) return;
 
-        await fetch(`${API_URL}/api/user/notifications`, {
+        const res = await fetch(`${API_URL}/api/user/notifications`, {
             method: "PUT",
             headers: {
                 "Content-Type": "application/json",
@@ -555,6 +555,9 @@ export async function syncNotificationPreference(enabled: boolean): Promise<void
             },
             body: JSON.stringify({ enabled }),
         });
+        if (!res.ok) {
+            console.warn("syncNotificationPreference failed with HTTP", res.status);
+        }
     } catch {
         // ignore offline toggle sync error
     }
@@ -600,9 +603,9 @@ export async function handleNotificationResponse(
         await clearDeliveredCallNotifications(callId);
 
         // Verify call is still ringing before launching call UI (guards against stale notification taps)
-        const statusRes = await getCallStatus(callId);
+        const statusRes = await getCallStatus(callId).catch(() => null);
         const status = statusRes?.data?.status;
-        if (status && !["ringing", "connecting"].includes(status)) {
+        if (!status || !["ringing", "connecting"].includes(status)) {
             if (data.conversationId) {
                 router.push({
                     pathname: "/(main)/conversation",
@@ -628,13 +631,13 @@ export async function handleNotificationResponse(
 
         if (actionId === "ACCEPT") {
             hapticTap("boom");
-            callAccept(callId);
             try {
                 const acceptRes = await acceptCallHttp(callId);
                 if (acceptRes && acceptRes.success === false) return;
             } catch {
                 return;
             }
+            callAccept(callId);
             router.push({
                 pathname: "/(main)/callScreen",
                 params: {

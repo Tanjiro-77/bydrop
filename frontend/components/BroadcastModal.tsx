@@ -44,6 +44,7 @@ import {
     isSocketConnected,
     newConversation,
     newMessage,
+    onMessageAck,
 } from "../socket/socketEvents";
 import {
     encryptMessagePayload,
@@ -445,22 +446,39 @@ export const BroadcastModal: React.FC<BroadcastModalProps> = ({
                     );
 
                     const clientId = `bcast_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`;
-                    newMessage({
-                        conversationId: convId,
-                        senderId: myId,
-                        content: "",
-                        attachement: null,
-                        attachmentMeta: null,
-                        type: msgType,
-                        isEncrypted: true,
-                        e2ee,
-                        clientId,
+                    const acked = await new Promise<boolean>((resolve) => {
+                        const timer = setTimeout(() => {
+                            onMessageAck(onAck, true);
+                            resolve(false);
+                        }, 6000);
+                        const onAck = (res: any) => {
+                            if (res?.clientId !== clientId && res?.data?.clientId !== clientId) return;
+                            clearTimeout(timer);
+                            onMessageAck(onAck, true);
+                            resolve(Boolean(res?.success));
+                        };
+                        onMessageAck(onAck);
+                        newMessage({
+                            conversationId: convId,
+                            senderId: myId,
+                            content: "",
+                            attachement: null,
+                            attachmentMeta: null,
+                            type: msgType,
+                            isEncrypted: true,
+                            e2ee,
+                            clientId,
+                        });
                     });
 
-                    delivered++;
-                    totalBytesLogged += cleanText.length + 180;
-                    if (uploadedPhotoData && i === 0) {
-                        totalMediaBytesLogged += uploadedPhotoData.size || 0;
+                    if (acked) {
+                        delivered++;
+                        totalBytesLogged += JSON.stringify(e2ee).length;
+                        if (uploadedPhotoData && i === 0) {
+                            totalMediaBytesLogged += uploadedPhotoData.size || 0;
+                        }
+                    } else {
+                        skipped++;
                     }
                 } catch {
                     skipped++;
@@ -676,7 +694,7 @@ export const BroadcastModal: React.FC<BroadcastModalProps> = ({
                                                     <Typo size={14} fontWeight="700" color={colors.neutral900} textProps={{ numberOfLines: 1 }}>
                                                         {c.name}
                                                     </Typo>
-                                                    {c.email && (
+                                                    {Boolean(c.email) && (
                                                         <Typo size={11.5} color={colors.neutral400} textProps={{ numberOfLines: 1 }}>
                                                             {c.email}
                                                         </Typo>

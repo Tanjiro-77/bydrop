@@ -2081,40 +2081,49 @@ const Conversation = () => {
                 return;
             }
 
+            let remaining = [...list];
             for (const item of list) {
                 const sendAtIso = new Date(Math.max(Number(item.sendAt) || Date.now(), Date.now() + 20_000)).toISOString();
-
-                const onSchedAck = (res: any) => {
-                    if (res?.success) {
-                        // Remove from local storage on success
-                        const remaining = scheduledMessages.filter(m => m.id !== item.id);
-                        saveScheduled(remaining);
-                        getScheduledMessages({ conversationId });
-                    }
-                };
-
-                // Track pending ack
-                pendingSchedAckRef.current = onSchedAck;
-                scheduleMessage(onSchedAck);
 
                 const e2eePayload = item.isEncrypted && item.e2ee
                     ? item.e2ee
                     : encryptMessagePayload({ content: item.content || "", type: "text" }, convKey);
 
-                // Send strictly encrypted without plaintext fallback
-                scheduleMessage({
-                    conversationId,
-                    content: "",
-                    sendAt: sendAtIso,
-                    isEncrypted: true,
-                    e2ee: e2eePayload,
-                    attachement: null,
-                    attachmentMeta: null,
+                await new Promise<void>((resolve) => {
+                    const timer = setTimeout(() => {
+                        scheduleMessage(onSchedAck, true);
+                        pendingSchedAckRef.current = null;
+                        resolve();
+                    }, 6000);
+                    const onSchedAck = (res: any) => {
+                        clearTimeout(timer);
+                        scheduleMessage(onSchedAck, true);
+                        pendingSchedAckRef.current = null;
+                        if (res?.success) {
+                            remaining = remaining.filter((m) => m.id !== item.id);
+                            saveScheduled(remaining);
+                            getScheduledMessages({ conversationId });
+                        }
+                        resolve();
+                    };
+                    pendingSchedAckRef.current = onSchedAck;
+                    scheduleMessage(onSchedAck);
+                    scheduleMessage({
+                        conversationId,
+                        content: "",
+                        sendAt: sendAtIso,
+                        isEncrypted: true,
+                        e2ee: e2eePayload,
+                        attachement: null,
+                        attachmentMeta: null,
+                    });
                 });
             }
+        } catch (_) {
+        } finally {
             flushOfflineLockRef.current = false;
-        } catch (_) {}
-    }, [conversationId, isNotesToSelf, pendingSchedAckRef, scheduledMessages, saveScheduled, getScheduledMessages]);
+        }
+    }, [conversationId, isNotesToSelf, pendingSchedAckRef, saveScheduled]);
 
     const handleConfirmSchedule = async (delayMs: number, label: string) => {
         if (!message.trim()) {
@@ -3134,24 +3143,18 @@ const Conversation = () => {
     }, [conversationId]);
 
     const starMessageHandler = useCallback((res: any) => {
-        if (res?.success && res.data?.conversationId === conversationId) {
+        if (
+            res?.success &&
+            res.data?.conversationId === conversationId &&
+            (!res.data?.starredBy || String(res.data.starredBy) === String(currentUser?.id))
+        ) {
             setMessages((prev) => {
                 const msg = prev.find(m => m.id === res.data.messageId);
                 if (!msg) return prev;
-
-                // Decrypt E2EE message if needed
-                let updatedMsg = { ...msg, isSaved: res.data.isSaved };
-                if (msg.isEncrypted && msg.e2ee && convKeyRef.current) {
-                    const plain = decryptMessagePayload(msg.e2ee, convKeyRef.current);
-                    if (plain && plain.content !== undefined) {
-                        // Do NOT overwrite ciphertext - just update content for display
-                        updatedMsg = { ...updatedMsg, content: plain.content };
-                    }
-                }
-                return prev.map(m => m.id === res.data.messageId ? updatedMsg : m);
+                return prev.map(m => m.id === res.data.messageId ? { ...m, isSaved: res.data.isSaved } : m);
             });
         }
-    }, [conversationId]);
+    }, [conversationId, currentUser?.id]);
 
     const typingHandler = useCallback((data: TypingPayload) => {
         if (data.senderId === currentUser?.id) return;
@@ -3166,19 +3169,19 @@ const Conversation = () => {
     }, [currentUser?.id, conversationId]);
 
     const reactionHandler = useCallback((res: ResponseProps) => {
-        if (res.success) {
+        if (res.success && (!res.data?.conversationId || String(res.data.conversationId) === String(conversationId))) {
             setMessages(prev => prev.map(msg => msg.id === res.data.messageId ? { ...msg, reactions: res.data.reactions } : msg));
         }
-    }, []);
+    }, [conversationId]);
 
     const deleteMessageHandler = useCallback((res: ResponseProps) => {
-        if (res.success) {
+        if (res.success && (!res.data?.conversationId || String(res.data.conversationId) === String(conversationId))) {
             setMessages(prev => prev.map(msg => msg.id === res.data.messageId ? { ...msg, isDeleted: true, content: "", attachement: null, voiceUrl: null } : msg));
         }
-    }, []);
+    }, [conversationId]);
 
     const editMessageHandler = useCallback((res: ResponseProps) => {
-        if (res.success) {
+        if (res.success && (!res.data?.conversationId || String(res.data.conversationId) === String(conversationId))) {
             if (res.data?.isEncrypted && res.data?.e2ee && convKeyRef.current) {
                 const plain = decryptMessagePayload(res.data.e2ee, convKeyRef.current);
                 if (plain) {
@@ -3188,18 +3191,19 @@ const Conversation = () => {
             }
             setMessages(prev => prev.map(msg => msg.id === res.data.messageId ? { ...msg, content: res.data.content, isEdited: true } : msg));
         }
-    }, []);
+    }, [conversationId]);
 
     const userStatusHandler = useCallback((data: UserStatusPayload) => {
         const currentOther = otherParticipantRef.current;
         if (!isDirect || !currentOther) return;
-        if (data.userId !== currentOther._id) return;
+        if (String(data.userId) !== String(currentOther._id)) return;
         setContactIsOnline(data.isOnline);
         setContactLastSeen(data.lastSeen);
     }, [isDirect]);
 
     const getUserStatusHandler = useCallback((res: ResponseProps) => {
-        if (res.success) {
+        const currentOther = otherParticipantRef.current;
+        if (res.success && currentOther && (!res.data?.userId || String(res.data.userId) === String(currentOther._id))) {
             setContactIsOnline(res.data.isOnline);
             setContactLastSeen(res.data.lastSeen);
             if (res.data.customStatus?.text || res.data.customStatus?.emoji) {
@@ -3772,7 +3776,11 @@ const Conversation = () => {
                 reactions: [],
                 createdAt: new Date().toISOString(),
             };
-            setMessages((prev) => [noteStickerMsg, ...prev]);
+            setMessages((prev) => {
+                const next = [noteStickerMsg, ...prev];
+                AsyncStorage.setItem(`@bydrop_notes_${currentUser.id}`, JSON.stringify(next)).catch(() => {});
+                return next;
+            });
             setReplyTo(null);
             return;
         }
@@ -4517,22 +4525,26 @@ const Conversation = () => {
                     if (isSearching) setSearchQuery('');
                 },
             },
-            {
-                text: "Shared Media & Docs",
-                onPress: () => {
-                    router.push({
-                        pathname: "/(main)/sharedMedia",
-                        params: {
-                            conversationId: conversationId as string,
-                            name: (isDirect ? otherParticipant?.name : name) || "Chat",
-                        },
-                    });
-                },
-            },
-            {
-                text: "Lock Chat (Move to Vault)",
-                onPress: handleLockCurrentChat,
-            },
+            ...(!isNotesToSelf
+                ? [
+                      {
+                          text: "Shared Media & Docs",
+                          onPress: () => {
+                              router.push({
+                                  pathname: "/(main)/sharedMedia",
+                                  params: {
+                                      conversationId: conversationId as string,
+                                      name: (isDirect ? otherParticipant?.name : name) || "Chat",
+                                  },
+                              });
+                          },
+                      },
+                      {
+                          text: "Lock Chat (Move to Vault)",
+                          onPress: handleLockCurrentChat,
+                      },
+                  ]
+                : []),
             {
                 text: "Export Chat History 📤",
                 onPress: handleExportChat,
@@ -4569,7 +4581,9 @@ const Conversation = () => {
                 onPress: () => setShowDisappearingModal(true),
             });
         }
-        options.push({ text: "Mute Notifications", onPress: handleMuteOptions });
+        if (!isNotesToSelf) {
+            options.push({ text: "Mute Notifications", onPress: handleMuteOptions });
+        }
         if (type === 'group') {
             options.push({ text: "Group Members & Info", onPress: () => setGroupInfoVisible(true) });
         }
@@ -4691,14 +4705,20 @@ const Conversation = () => {
 
     const canSend = message.trim().length > 0 || selectedFile !== null;
 
-    // ── Target / Starred Message Auto-Jump (Feature 9) ──
+    // ── Target / Starred Message Auto-Jump (Feature 9) ── (jump only once per highlight target)
+    const jumpedHighlightRef = useRef<string | null>(null);
     useEffect(() => {
-        if (highlightMessageId && messages.length > 0) {
-            const timer = setTimeout(() => {
-                handleJumpToMessage(highlightMessageId as string);
-            }, 600);
-            return () => clearTimeout(timer);
+        const targetId = typeof highlightMessageId === "string" ? highlightMessageId : "";
+        if (!targetId) {
+            jumpedHighlightRef.current = null;
+            return;
         }
+        if (jumpedHighlightRef.current === targetId || messages.length === 0) return;
+        const timer = setTimeout(() => {
+            jumpedHighlightRef.current = targetId;
+            handleJumpToMessage(targetId);
+        }, 600);
+        return () => clearTimeout(timer);
     }, [highlightMessageId, messages.length]);
 
     const selectedIdSet = useMemo(() => new Set(selectedMsgIds), [selectedMsgIds]);
@@ -5050,9 +5070,6 @@ const Conversation = () => {
                         </Animated.View>
                     )}
                     </View>
-
-                    {/* ── Group Mention Autocomplete Bar (Feature 7) ── */}
-                    <GroupMentionBar candidates={mentionCandidates} onSelect={handleSelectMention} />
 
                     {/* ── Slash Quick Replies Autocomplete Bar ── */}
                     <QuickReplyBar

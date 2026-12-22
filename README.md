@@ -9,7 +9,7 @@ Bydrop is a full-stack, real-time messaging application for conversations, group
 <p align="center">
   <a href="https://github.com/Tanjiro-77/bydrop"><img src="https://img.shields.io/badge/GitHub-Repository-181717?style=for-the-badge&logo=github" alt="GitHub repository" /></a>
   <a href="https://bydrop.app"><img src="https://img.shields.io/badge/Website-Visit-2563EB?style=for-the-badge&logo=vercel&logoColor=white" alt="Bydrop website" /></a>
-  <a href="https://github.com/Tanjiro-77/bydrop/releases/latest"><img src="https://img.shields.io/badge/latest-v5.0.0-F59E0B?style=for-the-badge&logo=tag" alt="Latest release v5.0.0" /></a>
+  <a href="https://github.com/Tanjiro-77/bydrop/releases/latest"><img src="https://img.shields.io/badge/latest-v5.0.1-F59E0B?style=for-the-badge&logo=tag" alt="Latest release v5.0.1" /></a>
   <a href="https://github.com/Tanjiro-77/bydrop/releases/tag/v5.0.0"><img src="https://img.shields.io/badge/v5.0.0--rebrand-8B5CF6?style=for-the-badge&logo=git" alt="v5.0.0 Rebrand Release" /></a>
 </p>
 
@@ -24,6 +24,12 @@ Bydrop is a full-stack, real-time messaging application for conversations, group
 </p>
 
 ---
+
+## ✨ What's New in v5.0.1
+
+- **Google Sign-In marked In Development**: Disabled unconfigured OAuth flow with a clear **IN DEV** badge and updated legal disclosures while keeping phone & email authentication active.
+- **Full Audit & Hardening**: Security, permission, socket, rate-limiting, QR encoder, password-reset modal, low-data calling, and Google Play / PhonePe (Indus) Appstore readiness updates (Android API 36, `network_security_config.xml`, DPDP Act 2023 privacy disclosures).
+- **Synced Version Across App**: `frontend`, `backend`, lockfiles, fallbacks, and mailto subjects updated to `v5.0.1` (`versionCode: 13`).
 
 ## ✨ What's New in v5.0.0
 
@@ -650,7 +656,7 @@ bydrop/
 │   │   │   ├── incoming_call.mp3
 │   │   │   └── notification.mp3
 │   │   └── images/
-│   ├── app.json                         # version: 5.0.0
+│   ├── app.json                         # version: 5.0.1
 │   ├── eas.json
 │   └── package.json
 │
@@ -959,7 +965,7 @@ eas update --branch production --message "Your message here"
 | Frontend TypeScript (`tsc --noEmit`) | ✅ Passed — 0 errors |
 | Backend TypeScript (`tsc --noEmit`) | ✅ Passed — 0 errors |
 | Backend test suite (`npm test`) | ✅ Passed — 53 tests (8 suites) |
-| App version | `5.0.0` (Rebrand release from Bubbly to Bydrop) |
+| App version | `5.0.1` (Hardened Play Store & PhonePe/Indus Appstore release; `versionCode: 13`) |
 
 ---
 
@@ -998,7 +1004,7 @@ Include the following when filing a bug report:
 - Expected vs actual behaviour.
 - Steps to reproduce (minimal reproduction preferred).
 - Error messages & stack traces.
-- Device model, OS version, and Bydrop version (`5.0.0`).
+- Device model, OS version, and Bydrop version (`5.0.1`).
 
 Submit via the [GitHub Issues page](https://github.com/Tanjiro-77/bydrop/issues).
 

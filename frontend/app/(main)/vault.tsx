@@ -54,14 +54,21 @@ const VaultScreen = () => {
     const [allConversations, setAllConversations] = useState<ConversationProps[]>([]);
     const [nicknames, setNicknames] = useState<Record<string, string>>({});
 
+    const LOCKOUT_KEY = `@bydrop_vault_lockout_${userIdKey}`;
+
     useEffect(() => {
         getNicknamesMap().then(setNicknames);
         const init = async () => {
             try {
-                const [pinExists, storedLocked] = await Promise.all([
+                const [pinExists, storedLocked, storedLockout] = await Promise.all([
                     hasUserPin(userIdKey),
                     AsyncStorage.getItem(LOCKED_CHATS_KEY),
+                    AsyncStorage.getItem(LOCKOUT_KEY),
                 ]);
+                if (storedLockout) {
+                    const ts = parseInt(storedLockout, 10);
+                    if (ts > Date.now()) setLockoutUntil(ts);
+                }
                 if (storedLocked) {
                     try {
                         setLockedChatIds(JSON.parse(storedLocked));
@@ -129,6 +136,7 @@ const VaultScreen = () => {
                 hapticTap("celebration");
                 setFailedAttempts(0);
                 setLockoutUntil(0);
+                AsyncStorage.removeItem(LOCKOUT_KEY).catch(() => {});
                 setTimeout(() => {
                     setIsUnlocked(true);
                     setCurrentPin("");
@@ -139,7 +147,9 @@ const VaultScreen = () => {
                 setFailedAttempts(nextFails);
                 setTimeout(() => {
                     if (nextFails >= MAX_VAULT_ATTEMPTS) {
-                        setLockoutUntil(Date.now() + VAULT_LOCKOUT_MS);
+                        const until = Date.now() + VAULT_LOCKOUT_MS;
+                        setLockoutUntil(until);
+                        AsyncStorage.setItem(LOCKOUT_KEY, String(until)).catch(() => {});
                         setFailedAttempts(0);
                         setPinError("Too many incorrect PINs. Locked for 30s.");
                     } else {

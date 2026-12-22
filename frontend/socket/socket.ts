@@ -69,12 +69,28 @@ export async function connectSocket(): Promise<Socket> {
             return socket;
         }
 
-        // If socket exists but disconnected, reconnect immediately with current token
+        // If socket exists but disconnected, reconnect with current token and wait briefly
         if (socket && !socket.connected) {
             socket.auth = { token };
             bindAllPersistentListeners(socket);
             socket.connect();
-            return socket;
+            const existing = socket;
+            await new Promise((resolve) => {
+                if (existing.connected) {
+                    resolve(true);
+                    return;
+                }
+                const timeoutId = setTimeout(() => resolve(false), 3000);
+                existing.once("connect", () => {
+                    clearTimeout(timeoutId);
+                    resolve(true);
+                });
+                existing.once("connect_error", () => {
+                    clearTimeout(timeoutId);
+                    resolve(false);
+                });
+            });
+            return existing;
         }
 
         const created = io(API_URL, {
@@ -139,14 +155,20 @@ export function getSocket(): Socket | null {
 
 export function updateSocketAuth(token: string): void {
     if (socket) {
+        const prevToken = (socket.auth as any)?.token;
         socket.auth = { token };
+        if (socket.connected && prevToken && prevToken !== token) {
+            socket.disconnect().connect();
+        }
     }
 }
 
 export function disconnectSocket(): void {
     if (socket) {
+        socket.removeAllListeners();
         socket.disconnect();
         socket = null;
         emitConnectionStatus(false);
     }
+    persistentListeners.clear();
 }

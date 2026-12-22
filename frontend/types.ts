@@ -1,5 +1,5 @@
-import { router } from "expo-router";
 import { ReactNode } from "react";
+import type { ImperativeRouter } from "expo-router";
 import {
   TextInput,
   TextInputProps,
@@ -178,7 +178,7 @@ export type ConversationListItemProps = {
   item: ConversationProps;
   showDivider: boolean;
   isGroup?: boolean;
-  router: typeof router;
+  router: ImperativeRouter;
   isOnline?: boolean;
   typingUser?: string | null;
   draftText?: string | null;

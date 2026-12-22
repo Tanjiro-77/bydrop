@@ -117,7 +117,7 @@ const BUG_REPORT_URL =
 const FEEDBACK_EMAIL =
     "mailto:arnavkhari.77@gmail.com?subject=Bydrop%20Feedback&body=Hi%20Arnav%2C%0A%0A";
 
-const APP_VERSION: string = Constants.expoConfig?.version ?? "4.2.1";
+const APP_VERSION: string = Constants.expoConfig?.version ?? "5.0.1";
 
 const openLink = async (url: string) => {
     try {
@@ -1322,8 +1322,8 @@ export default function SettingsScreen() {
                         icon="fingerprint"
                         iconColor="#16a34a"
                         iconBg="#16a34a1F"
-                        label="App Lock & Biometrics"
-                        subtitle="Require biometric / passcode to open"
+                        label="App Lock (4-Digit PIN)"
+                        subtitle="Require your 4-digit passcode to open Bydrop"
                         right={
                             <Switch
                                 value={appLockEnabled}
@@ -1521,18 +1521,30 @@ export default function SettingsScreen() {
                                         BubblyAlert.alert("Blocked Contacts", "You have not blocked any contacts yet.");
                                     } else {
                                         const names = res.data.map((u: any) => u.name || u.email).join("\n• ");
+                                        const individualButtons = res.data.slice(0, 2).map((u: any) => ({
+                                            text: `Unblock ${u.name || "User"}`,
+                                            onPress: () => {
+                                                blockUser({ targetUserId: u._id, block: false });
+                                                BubblyAlert.alert("Unblocked", `${u.name || "Contact"} has been unblocked.`);
+                                            },
+                                        }));
                                         BubblyAlert.alert(
                                             `Blocked Contacts (${res.data.length})`,
                                             `• ${names}`,
                                             [
-                                                {
-                                                    text: "Unblock All",
-                                                    style: "destructive",
-                                                    onPress: () => {
-                                                        res.data.forEach((u: any) => blockUser({ targetUserId: u._id, block: false }));
-                                                        BubblyAlert.alert("Done", "All contacts unblocked.");
-                                                    },
-                                                },
+                                                ...individualButtons,
+                                                ...(res.data.length > 1
+                                                    ? [
+                                                          {
+                                                              text: "Unblock All",
+                                                              style: "destructive" as const,
+                                                              onPress: () => {
+                                                                  res.data.forEach((u: any) => blockUser({ targetUserId: u._id, block: false }));
+                                                                  BubblyAlert.alert("Done", "All contacts unblocked.");
+                                                              },
+                                                          },
+                                                      ]
+                                                    : []),
                                                 { text: "Close", style: "cancel" },
                                             ]
                                         );
@@ -1542,21 +1554,6 @@ export default function SettingsScreen() {
                             blockedHandlerRef.current = handler;
                             getBlockedUsers(handler);
                             getBlockedUsers(null);
-                        }}
-                    />
-                    <Row
-                        icon="cloud-upload"
-                        iconColor={hasKeyBackup ? "#16a34a" : colors.primaryDark}
-                        iconBg={hasKeyBackup ? "#16a34a1F" : colors.primaryLight + "66"}
-                        label="Encrypted Chat Backup"
-                        subtitle={
-                            hasKeyBackup
-                                ? "Backed Up · Protected with your passphrase"
-                                : "Not Backed Up · Protect keys for new devices"
-                        }
-                        onPress={() => {
-                            hapticTap("medium");
-                            setShowEncryptedBackup(true);
                         }}
                     />
                     <Row

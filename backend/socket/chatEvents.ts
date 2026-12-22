@@ -312,7 +312,7 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
             }
 
             const populatedConversation = await Conversation.findById(conversation._id)
-                .populate({ path: "participants", select: "name avatar email e2eePublicKey e2eeKeyVersion e2eeKeyFingerprint" })
+                .populate({ path: "participants", select: "name avatar email isOnline lastSeen customStatus e2eePublicKey e2eeKeyVersion e2eeKeyFingerprint" })
                 .populate({ path: "admins", select: "name avatar" })
                 .lean();
 
@@ -752,7 +752,7 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
                 .select("pinnedMessages")
                 .populate({
                     path: "pinnedMessages",
-                    select: "content senderId type createdAt isDeleted",
+                    select: "content senderId type createdAt isDeleted isEncrypted e2ee",
                     populate: { path: "senderId", select: "name avatar" },
                 })
                 .lean();
@@ -1120,6 +1120,9 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
             if (!conversation) {
                 throw new Error("Not a member");
             }
+            if (await filterBlockedDirect(conversation, userId)) {
+                throw new Error("You cannot interact with this conversation");
+            }
 
             const option = message.poll.options.find(
                 (opt: any) => opt.id === data.optionId
@@ -1265,7 +1268,10 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
             await message.save();
 
             const rawClosedPoll = (message.poll as any)?.toObject ? (message.poll as any).toObject() : message.poll;
-            const convForClosed = await Conversation.findById(data.conversationId).select("participants").lean();
+            const convForClosed = await Conversation.findById(data.conversationId).select("type participants").lean();
+            if (!convForClosed || (await filterBlockedDirect(convForClosed, userId))) {
+                throw new Error("You cannot interact with this conversation");
+            }
             const closedParticipants = (convForClosed?.participants || []).map((p: any) => p.toString());
 
             if (rawClosedPoll?.isAnonymous && closedParticipants.length > 0) {
@@ -1369,10 +1375,9 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
                 data: { messageId: data.messageId, conversationId: actualConvId, isSaved },
             });
 
-            // Broadcast to conversation room for other participants to sync starred status
-            // Clients filter by checking starredBy !== currentUserId (each user filters to only see their own star state)
+            // Emit private star update ONLY to the user who starred/unstarred (never leak to other participants)
             const io = getIO();
-            io.to(actualConvId).emit("messageStarred", {
+            io.to(userRoom(userId)).emit("messageStarred", {
                 success: true,
                 data: { messageId: data.messageId, conversationId: actualConvId, isSaved, starredBy: userId },
             });
@@ -1478,6 +1483,10 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
                 socket.emit("pinMessage", { success: false, msg: "Conversation not found" });
                 return;
             }
+            if (await filterBlockedDirect(conversation, userId)) {
+                socket.emit("pinMessage", { success: false, msg: "You cannot modify this conversation" });
+                return;
+            }
 
             if (conversation.type === "group") {
                 const isAdmin = conversation.admins?.some((a) => a.toString() === userId) ||
@@ -1503,7 +1512,7 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
                     .select("pinnedMessages")
                     .populate({
                         path: "pinnedMessages",
-                        select: "content senderId type createdAt isDeleted",
+                        select: "content senderId type createdAt isDeleted isEncrypted e2ee",
                         populate: { path: "senderId", select: "name avatar" }
                     })
                     .lean(),
@@ -1568,7 +1577,7 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
                     .select("pinnedMessages")
                     .populate({
                         path: "pinnedMessages",
-                        select: "content senderId type createdAt isDeleted",
+                        select: "content senderId type createdAt isDeleted isEncrypted e2ee",
                         populate: { path: "senderId", select: "name avatar" }
                     })
                     .lean(),
@@ -1789,7 +1798,10 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
                 op,
                 { new: true }
             );
-            if (!conv) return;
+            if (!conv) {
+                socket.emit("togglePinConversation", { success: false, msg: "Conversation not found" });
+                return;
+            }
             socket.emit("togglePinConversation", {
                 success: true,
                 data: { conversationId: data.conversationId, isPinned: !!data.pin },
@@ -1832,7 +1844,10 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
                 op,
                 { new: true }
             );
-            if (!conv) return;
+            if (!conv) {
+                socket.emit("toggleArchiveConversation", { success: false, msg: "Conversation not found" });
+                return;
+            }
             socket.emit("toggleArchiveConversation", {
                 success: true,
                 data: { conversationId: data.conversationId, isArchived: !!data.archive },
@@ -1853,8 +1868,8 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
             if (!data?.messageId || !isValidObjectId(data.messageId) || !data?.conversationId || !isValidObjectId(data.conversationId) || !data?.itemId) {
                 return;
             }
-            const conv = await Conversation.findOne({ _id: data.conversationId, participants: userId }).select("_id").lean();
-            if (!conv) return;
+            const conv = await Conversation.findOne({ _id: data.conversationId, participants: userId }).select("_id type participants").lean();
+            if (!conv || (await filterBlockedDirect(conv, userId))) return;
 
             const existingMsg = await Message.findOne({
                 _id: data.messageId,
@@ -1867,13 +1882,16 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
             if (!existingItem) return;
 
             const nextCompleted = !existingItem.completed;
+            // Match previous state atomically to prevent concurrent toggle clobber
             const updatedMsg = await Message.findOneAndUpdate(
                 {
                     _id: data.messageId,
                     conversationId: data.conversationId,
                     type: "checklist",
                     isDeleted: { $ne: true },
-                    "checklist.items.id": data.itemId,
+                    "checklist.items": {
+                        $elemMatch: { id: data.itemId, completed: Boolean(existingItem.completed) },
+                    },
                 },
                 {
                     $set: {

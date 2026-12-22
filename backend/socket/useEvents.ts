@@ -7,6 +7,7 @@ export function registerUserEvents(io: SocketIOServer, socket: Socket) {
     socket.on("updateProfile", async (data: {
         name?: string;
         avatar?: string;
+        bio?: string;
         customStatus?: { emoji?: string; text?: string };
         theme?: { mode?: string; accent?: string; bubbleStyle?: string };
     }) => {
@@ -38,7 +39,23 @@ export function registerUserEvents(io: SocketIOServer, socket: Socket) {
             }
 
             if (typeof data.avatar === "string") {
-                updateData.avatar = data.avatar.slice(0, 500);
+                const trimmedAvatar = data.avatar.trim().slice(0, 500);
+                if (!trimmedAvatar) {
+                    updateData.avatar = "";
+                } else {
+                    try {
+                        const parsed = new URL(trimmedAvatar);
+                        if (parsed.protocol === "https:") {
+                            updateData.avatar = trimmedAvatar;
+                        }
+                    } catch {
+                        return socket.emit('updateProfile', { success: false, msg: "Invalid avatar URL" });
+                    }
+                }
+            }
+
+            if (typeof data.bio === "string") {
+                updateData.bio = data.bio.trim().slice(0, 200);
             }
 
             if (data.customStatus && typeof data.customStatus === "object") {
@@ -64,7 +81,7 @@ export function registerUserEvents(io: SocketIOServer, socket: Socket) {
             }
 
             const updatedUser = await User.findByIdAndUpdate(userId, updateData, { new: true })
-                .select("_id name email avatar phoneNumber customStatus theme tokenVersion isDeleted");
+                .select("_id name email avatar bio phoneNumber customStatus theme tokenVersion isModerator isDeleted");
 
             if (!updatedUser || updatedUser.isDeleted) {
                 return socket.emit('updateProfile', {
@@ -99,7 +116,7 @@ export function registerUserEvents(io: SocketIOServer, socket: Socket) {
             if (!currentUserId) {
                 socket.emit("getContacts", {
                     success: false,
-                    msg: "Unautorized",
+                    msg: "Unauthorized",
                 });
                 return;
             }

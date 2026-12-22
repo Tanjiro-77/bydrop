@@ -89,20 +89,22 @@ describe("Cross-stack Bug Fixes Regression Tests", () => {
         });
 
         let capturedUpdate: any = null;
-        let savedRefreshed = false;
-
-        (Conversation as any).updateOne = async (_filter: any, update: any) => {
-            capturedUpdate = update;
-            return { modifiedCount: 1 };
-        };
-
         const refreshedConv: any = {
             _id: "conv_poll_1",
             participants: ["sender_1", "user_2", "user_3"],
             unreadCounts: [{ userId: "user_2", count: 2 }], // user_3 entry missing intentionally
-            save: async () => {
-                savedRefreshed = true;
-            },
+        };
+
+        (Conversation as any).updateOne = async (_filter: any, update: any) => {
+            if (update?.$push?.unreadCounts) {
+                const entry = update.$push.unreadCounts;
+                if (!refreshedConv.unreadCounts.some((u: any) => u.userId === entry.userId)) {
+                    refreshedConv.unreadCounts.push(entry);
+                }
+                return { modifiedCount: 1 };
+            }
+            capturedUpdate = update;
+            return { modifiedCount: 1 };
         };
         (Conversation as any).findById = async () => refreshedConv;
 
@@ -115,17 +117,20 @@ describe("Cross-stack Bug Fixes Regression Tests", () => {
         assert.ok(capturedUpdate.$set.updatedAt instanceof Date);
         assert.equal(capturedUpdate.$set.lastMessage, "msg_poll_1");
         assert.deepEqual(capturedUpdate.$set.deletedFor, []);
-        assert.equal(savedRefreshed, true);
         assert.equal(
             updatedConv.unreadCounts.find((u: any) => u.userId === "user_3")?.count,
             1
         );
 
-        const socket2 = new MockSocket();
-        socket2.data = { userId: "user_2" };
-        const fakeIo: any = { sockets: { sockets: new Map([["s2", socket2]]) } };
+        const roomEmits: any[] = [];
+        const fakeIo: any = {
+            to: (room: string) => ({
+                emit: (event: string, payload: any) => roomEmits.push({ room, event, payload }),
+            }),
+        };
         emitUnreadCountUpdates(fakeIo, "conv_poll_1", updatedConv);
-        assert.deepEqual(socket2.emitted[0], {
+        assert.deepEqual(roomEmits.find((e) => e.room === "user:user_2"), {
+            room: "user:user_2",
             event: "unreadCountUpdate",
             payload: { conversationId: "conv_poll_1", unreadCount: 2 },
         });
@@ -156,14 +161,19 @@ describe("Cross-stack Bug Fixes Regression Tests", () => {
     test("updatePhoneNumber preserves customStatus and theme inside refreshed JWT", async () => {
         process.env.JWT_SECRET = "super_secret_test_key_for_testing_purposes_only_123456789";
         const origFindOne = User.findOne;
+        const origFindById = User.findById;
         const origFindByIdAndUpdate = User.findByIdAndUpdate;
         cleanups.push(() => {
             (User as any).findOne = origFindOne;
+            (User as any).findById = origFindById;
             (User as any).findByIdAndUpdate = origFindByIdAndUpdate;
         });
 
         let selectedFields = "";
         (User as any).findOne = async () => null;
+        (User as any).findById = () => ({
+            select: () => ({ lean: async () => ({ email: "u@test.com" }) }),
+        });
         (User as any).findByIdAndUpdate = () => ({
             select: async (sel: string) => {
                 selectedFields = sel;
@@ -500,13 +510,15 @@ describe("Cross-stack Bug Fixes Regression Tests", () => {
         });
         (User as any).findByIdAndUpdate = (_id: string, update: any) => {
             const $set = update?.$set || {};
-            if ($set.notificationsEnabled !== undefined) savedState.notificationsEnabled = $set.notificationsEnabled;
-            if ($set.callRingtone) savedState.callRingtone = $set.callRingtone;
-            if ($set["theme.bubbleStyle"]) savedState.theme.bubbleStyle = $set["theme.bubbleStyle"];
-            if ($set["theme.accent"]) savedState.theme.accent = $set["theme.accent"];
-            if ($set["privacy.lastSeen"]) savedState.privacy.lastSeen = $set["privacy.lastSeen"];
-            if ($set["privacy.readReceipts"] !== undefined) savedState.privacy.readReceipts = $set["privacy.readReceipts"];
-            if ($set.appPreferences) savedState.appPreferences = $set.appPreferences;
+            for (const [k, v] of Object.entries($set)) {
+                const parts = k.split(".");
+                let target = savedState;
+                for (let i = 0; i < parts.length - 1; i++) {
+                    if (!target[parts[i]] || typeof target[parts[i]] !== "object") target[parts[i]] = {};
+                    target = target[parts[i]];
+                }
+                target[parts[parts.length - 1]] = v;
+            }
             return {
                 select: () => ({ lean: async () => savedState }),
             };

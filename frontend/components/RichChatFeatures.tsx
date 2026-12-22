@@ -97,7 +97,7 @@ export const ChecklistCardBubble = ({
 
 // ── 2. Live Countdown Sticker Card ────────────────────────────────────────────
 export const CountdownCardBubble = ({ countdown }: { countdown: BubblyCountdownPayload }) => {
-    const [now, setNow] = useState(Date.now());
+    const [now, setNow] = useState(() => Date.now());
 
     const targetMs = new Date(countdown.targetIso).getTime();
     const isValidTarget = !Number.isNaN(targetMs);
@@ -141,7 +141,7 @@ export const CountdownCardBubble = ({ countdown }: { countdown: BubblyCountdownP
             {isFinished ? (
                 <View style={richStyles.countdownDonePill}>
                     <Typo size={12.5} fontWeight="800" color="#15803d">
-                        🎉 Time's up! Event is happening now!
+                        🎉 Time&apos;s up! Event is happening now!
                     </Typo>
                 </View>
             ) : (

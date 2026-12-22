@@ -54,6 +54,17 @@ export const AppLockGate = () => {
     }, [shakeX]);
 
     const appLockKey = user?.id ? `${APP_LOCK_KEY_PREFIX}_${user.id}` : APP_LOCK_KEY_PREFIX;
+    const lockoutKey = `${appLockKey}_lockout`;
+
+    useEffect(() => {
+        if (!user) return;
+        AsyncStorage.getItem(lockoutKey)
+            .then((raw) => {
+                const ts = raw ? parseInt(raw, 10) : 0;
+                if (ts > Date.now()) setLockoutUntil(ts);
+            })
+            .catch(() => {});
+    }, [user, lockoutKey]);
 
     const refreshLockState = useCallback(async (forceLockIfEnabled = false) => {
         if (!user) {
@@ -212,6 +223,7 @@ export const AppLockGate = () => {
                     setErrorText("");
                     setFailedAttempts(0);
                     setLockoutUntil(0);
+                    AsyncStorage.removeItem(lockoutKey).catch(() => {});
                     setIsLocked(false);
                     currentPinRef.current = "";
                 } else {
@@ -219,7 +231,9 @@ export const AppLockGate = () => {
                     const nextFails = failedAttempts + 1;
                     setFailedAttempts(nextFails);
                     if (nextFails >= MAX_PIN_ATTEMPTS) {
-                        setLockoutUntil(Date.now() + PIN_LOCKOUT_MS);
+                        const until = Date.now() + PIN_LOCKOUT_MS;
+                        setLockoutUntil(until);
+                        AsyncStorage.setItem(lockoutKey, String(until)).catch(() => {});
                         setFailedAttempts(0);
                         setErrorText("Too many incorrect PINs. Locked for 30s.");
                     } else {

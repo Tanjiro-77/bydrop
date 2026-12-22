@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import {
     ActivityIndicator,
     KeyboardAvoidingView,
@@ -142,9 +142,10 @@ export const StickerStudioModal = ({
     const [captionOutline, setCaptionOutline] = useState(true);
     const [targetPackId, setTargetPackId] = useState(defaultPackId || packs[0]?.id || "pack_default");
     const [saving, setSaving] = useState(false);
+    const wasVisibleRef = useRef(visible);
 
     useEffect(() => {
-        if (visible) {
+        if (visible && !wasVisibleRef.current) {
             setImageUri(null);
             setImageSize(0);
             setShape("squircle");
@@ -154,6 +155,7 @@ export const StickerStudioModal = ({
             setTargetPackId(defaultPackId || packs[0]?.id || "pack_default");
             setSaving(false);
         }
+        wasVisibleRef.current = visible;
     }, [visible, defaultPackId, packs]);
 
     const handlePickPhoto = async () => {
@@ -245,7 +247,7 @@ export const StickerStudioModal = ({
                                 Photo Sticker Studio
                             </Typo>
                             <Typo size={12} color={colors.neutral500}>
-                                Crop, mask & encrypt custom stickers (max 2 MB)
+                                Crop & mask custom stickers (max 2 MB, saved on device)
                             </Typo>
                         </View>
                         <TouchableOpacity onPress={onClose} style={styles.closeBtn}>

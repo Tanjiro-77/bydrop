@@ -178,7 +178,7 @@ export function SecurityPage() {
                 { bg: "bg-rose-500/15", text: "text-rose-500", border: "border-rose-500/25" },
                 { bg: "bg-primary/15", text: "text-primary", border: "border-primary/25" },
               ];
-              const colors = pillarColors[idx % pillarColors.length];
+              const colors = pillarColors[idx % pillarColors.length]!;
               return (
                 <div
                   key={pillar.title}

@@ -23,7 +23,7 @@ export const Route = createFileRoute("/faq")({
       { property: "og:title", content: "Bydrop FAQ — All Questions Answered" },
       {
         property: "og:description",
-        content: "Common questions about installing and using Bydrop v5.0.0.",
+        content: "Common questions about installing and using Bydrop v5.0.1.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -47,7 +47,7 @@ const faqs = [
   },
   {
     q: "Why is Bydrop distributed as an APK rather than through Google Play?",
-    a: "Direct APK distribution alongside PhonePe Indus Appstore allows rapid v5.0.0 release iteration and gives users direct access to the newest features without gatekeeping.",
+    a: "Direct APK distribution alongside PhonePe Indus Appstore allows rapid v5.0.1 release iteration and gives users direct access to the newest features without gatekeeping.",
     category: "Installation",
     emoji: "📦",
   },
@@ -95,7 +95,7 @@ const faqs = [
   },
   {
     q: "Can I receive calls and messages when Bydrop is closed?",
-    a: "Yes! v5.0.0 supports time-sensitive high-priority push notifications for new messages and incoming voice/video calls with Accept & Decline lock-screen actions even when Bydrop is closed or the screen is off — complete with two-phase call audio focus handoff, custom alert chimes, and 4 selectable incoming call ringtones persisted locally & in the cloud.",
+    a: "Yes! v5.0.1 supports time-sensitive high-priority push notifications for new messages and incoming voice/video calls with Accept & Decline lock-screen actions even when Bydrop is closed or the screen is off — complete with two-phase call audio focus handoff, custom alert chimes, and 4 selectable incoming call ringtones persisted locally & in the cloud.",
     category: "Calls & Voice",
     emoji: "🔔",
   },
@@ -169,7 +169,7 @@ export function FaqPage() {
               />
             </div>
 
-            <div className="mt-4 flex flex-wrap gap-1.5 border-t border-border/70 pt-4" data-reveal data-reveal-stagger="0.05" className="reveal">
+            <div className="mt-4 flex flex-wrap gap-1.5 border-t border-border/70 pt-4 reveal" data-reveal data-reveal-stagger="0.05">
               {categories.map((cat, idx) => (
                 <button
                   key={cat}

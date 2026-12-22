@@ -99,6 +99,8 @@ export async function deleteStickerPack(packId: string): Promise<{ ok: boolean; 
     return { ok: true, packs: saved };
 }
 
+let stickerWriteQueue: Promise<unknown> = Promise.resolve();
+
 export async function addStickerToPack(
     packId: string,
     sticker: Omit<CustomSticker, "id" | "packId" | "createdAt">
@@ -106,30 +108,35 @@ export async function addStickerToPack(
     if (sticker.size > MAX_STICKER_BYTES) {
         return { ok: false, packs: await getStickerPacks(), msg: "Sticker image must be 2 MB or smaller." };
     }
-    const packs = await getStickerPacks();
-    const targetIdx = packs.findIndex((p) => p.id === packId);
-    const resolvedIdx = targetIdx >= 0 ? targetIdx : 0;
-    const targetPack = packs[resolvedIdx];
-    if (targetPack.stickers.length >= MAX_STICKERS_PER_PACK) {
-        return {
-            ok: false,
-            packs,
-            msg: `Each pack holds up to ${MAX_STICKERS_PER_PACK} stickers. Create another pack or remove one.`,
-        };
-    }
+    return new Promise((resolve) => {
+        stickerWriteQueue = stickerWriteQueue.then(async () => {
+            const packs = await getStickerPacks();
+            const targetIdx = packs.findIndex((p) => p.id === packId);
+            const resolvedIdx = targetIdx >= 0 ? targetIdx : 0;
+            const targetPack = packs[resolvedIdx];
+            if (targetPack.stickers.length >= MAX_STICKERS_PER_PACK) {
+                resolve({
+                    ok: false,
+                    packs,
+                    msg: `Each pack holds up to ${MAX_STICKERS_PER_PACK} stickers. Create another pack or remove one.`,
+                });
+                return;
+            }
 
-    const created: CustomSticker = {
-        ...sticker,
-        id: `stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        packId: targetPack.id,
-        createdAt: Date.now(),
-    };
+            const created: CustomSticker = {
+                ...sticker,
+                id: `stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                packId: targetPack.id,
+                createdAt: Date.now(),
+            };
 
-    const nextPacks = packs.map((p, idx) =>
-        idx === resolvedIdx ? { ...p, stickers: [created, ...p.stickers] } : p
-    );
-    const saved = await saveStickerPacks(nextPacks);
-    return { ok: true, packs: saved, sticker: created };
+            const nextPacks = packs.map((p, idx) =>
+                idx === resolvedIdx ? { ...p, stickers: [created, ...p.stickers] } : p
+            );
+            const saved = await saveStickerPacks(nextPacks);
+            resolve({ ok: true, packs: saved, sticker: created });
+        });
+    });
 }
 
 export async function deleteStickerFromPack(packId: string, stickerId: string): Promise<CustomStickerPack[]> {

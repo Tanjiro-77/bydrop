@@ -72,6 +72,7 @@ export async function submitErrorReport(req: AuthRequest, res: Response): Promis
         }
 
         let screenshotUrl: string | undefined = undefined;
+        let screenshotUploadFailed = false;
 
         // If a screenshot was attached as base64 data URI, rate-limit Cloudinary uploads & validate before uploading
         if (screenshotBase64 && typeof screenshotBase64 === "string" && screenshotBase64.startsWith("data:image/")) {
@@ -80,13 +81,35 @@ export async function submitErrorReport(req: AuthRequest, res: Response): Promis
                 try {
                     const uploaded = await uploadImageToCloudinary(screenshotBase64, "bydrop_error_reports");
                     if (uploaded) screenshotUrl = uploaded;
+                    else screenshotUploadFailed = true;
                 } catch {
-                    // Ignore invalid/oversized image and save report without screenshot
+                    screenshotUploadFailed = true;
                 }
+            } else {
+                screenshotUploadFailed = true;
             }
         } else if (screenshotBase64 && typeof screenshotBase64 === "string" && isAllowedCloudinaryUrl(screenshotBase64)) {
             screenshotUrl = screenshotBase64.trim();
         }
+
+        // Sanitize & bound untrusted telemetry fields
+        const safeStackTrace = typeof stackTrace === "string" ? stackTrace.slice(0, 8000) : undefined;
+        const safeDeviceInfo =
+            deviceInfo && typeof deviceInfo === "object" && !Array.isArray(deviceInfo)
+                ? Object.fromEntries(
+                      Object.entries(deviceInfo)
+                          .slice(0, 20)
+                          .filter(([k]) => typeof k === "string" && k.length <= 40)
+                          .map(([k, v]) => [k, typeof v === "string" ? stripHtmlTags(v, 200) : (typeof v === "number" || typeof v === "boolean" ? v : String(v ?? "").slice(0, 200))])
+                  )
+                : undefined;
+        const safeBreadcrumbs = Array.isArray(breadcrumbs)
+            ? breadcrumbs.slice(-40).map((b: any) => ({
+                  timestamp: typeof b?.timestamp === "string" ? b.timestamp.slice(0, 40) : undefined,
+                  category: typeof b?.category === "string" ? stripHtmlTags(b.category, 60) : undefined,
+                  message: typeof b?.message === "string" ? stripHtmlTags(b.message, 500) : undefined,
+              }))
+            : undefined;
 
         const report = await AppErrorReport.create({
             userId: req.userId || undefined,
@@ -95,9 +118,9 @@ export async function submitErrorReport(req: AuthRequest, res: Response): Promis
             description: safeDescription,
             category: safeCategory,
             screenshotUrl,
-            deviceInfo,
-            stackTrace,
-            breadcrumbs,
+            deviceInfo: safeDeviceInfo,
+            stackTrace: safeStackTrace,
+            breadcrumbs: safeBreadcrumbs,
             status: "open",
         });
 
@@ -105,8 +128,11 @@ export async function submitErrorReport(req: AuthRequest, res: Response): Promis
 
         res.status(201).json({
             success: true,
-            msg: "Error report submitted successfully. Thank you!",
+            msg: screenshotUploadFailed
+                ? "Error report submitted (screenshot could not be attached)."
+                : "Error report submitted successfully. Thank you!",
             reportId: report._id,
+            screenshotAttached: Boolean(screenshotUrl),
         });
     } catch (error: any) {
         safeLogError("Error submitting bug report:", error);
@@ -164,7 +190,7 @@ export async function getErrorReports(req: AuthRequest, res: Response): Promise<
 export async function updateReportStatus(req: AuthRequest, res: Response): Promise<void> {
     try {
         const { id } = req.params;
-        const { status, adminNotes } = req.body;
+        const { status, adminNotes } = req.body ?? {};
 
         if (!status || !["open", "investigating", "resolved", "dismissed"].includes(status)) {
             res.status(400).json({

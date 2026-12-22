@@ -105,17 +105,17 @@ export default function StorageManagerScreen() {
 
     const updatePref = useCallback(async (key: keyof StoragePreferences, val: boolean) => {
         hapticTap("medium");
-        setPrefs((prev) => {
-            const next = { ...prev, [key]: val };
-            persistPreferencesPatch(
+        const next = { ...prefs, [key]: val };
+        setPrefs(next);
+        try {
+            await persistPreferencesPatch(
                 { storagePrefs: next as unknown as Record<string, boolean> },
                 { userId: user?.id }
-            ).catch(() => {
-                AsyncStorage.setItem(STORAGE_PREFS_KEY, JSON.stringify(next)).catch(() => {});
-            });
-            return next;
-        });
-    }, [user?.id]);
+            );
+        } catch {
+            AsyncStorage.setItem(STORAGE_PREFS_KEY, JSON.stringify(next)).catch(() => {});
+        }
+    }, [prefs, user?.id]);
 
     const totalStorageMbText = bytesToMbNumber(storageMetrics.totalBytes).toFixed(2);
     const totalCompactText = formatBytesCompact(storageMetrics.totalBytes);

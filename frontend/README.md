@@ -1,6 +1,6 @@
 # Bydrop Mobile — Frontend 💛
 
-**v5.0.0** · React Native · Expo SDK 57 · TypeScript
+**v5.0.1** · React Native · Expo SDK 57 · TypeScript
 
 The cross-platform Android & iOS mobile client for the Bydrop messaging app. Built with Expo Router (file-based routing), Reanimated 3, Socket.IO, and a two-tier caching architecture for near-instant rendering.
 
@@ -37,7 +37,7 @@ eas build --platform ios --profile production
 
 ---
 
-## v5.0.0 Highlights
+## v5.0.1 Highlights
 
 | Area | Change |
 |---|---|

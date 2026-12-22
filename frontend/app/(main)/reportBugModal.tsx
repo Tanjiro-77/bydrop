@@ -189,7 +189,7 @@ export default function ReportBugModal() {
                                 <MaterialIcons
                                     name={cat.icon as any}
                                     size={16}
-                                    color={isSelected ? "#FFFFFF" : colors.neutral700}
+                                    color={isSelected ? colors.neutral900 : colors.neutral700}
                                 />
                                 <Text
                                     style={[

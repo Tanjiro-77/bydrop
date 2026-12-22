@@ -145,23 +145,29 @@ export async function deleteBroadcastList(
     return next;
 }
 
+let broadcastWriteQueue: Promise<unknown> = Promise.resolve();
+
 export async function markBroadcastListSent(
     userId: string | null | undefined,
     listId: string,
     sentDelta: number = 1
 ): Promise<BroadcastList[]> {
-    const existing = await getBroadcastLists(userId);
-    const now = Date.now();
-    const next = existing.map((l) =>
-        l.id === listId
-            ? {
-                  ...l,
-                  lastSentAt: now,
-                  updatedAt: now,
-                  sentCount: (l.sentCount || 0) + Math.max(0, sentDelta),
-              }
-            : l
-    );
-    await persistLists(userId, next);
-    return next;
+    return new Promise((resolve) => {
+        broadcastWriteQueue = broadcastWriteQueue.then(async () => {
+            const existing = await getBroadcastLists(userId);
+            const now = Date.now();
+            const next = existing.map((l) =>
+                l.id === listId
+                    ? {
+                          ...l,
+                          lastSentAt: now,
+                          updatedAt: now,
+                          sentCount: (l.sentCount || 0) + Math.max(0, sentDelta),
+                      }
+                    : l
+            );
+            await persistLists(userId, next);
+            resolve(next);
+        });
+    });
 }

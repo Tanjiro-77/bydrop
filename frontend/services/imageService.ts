@@ -84,11 +84,15 @@ export const uploadFileToCloudinary = async (
             const formData = new FormData();
             const fileName = file.name || file.uri.split("/").pop() || "file.jpg";
             const mimeType = file.mimeType || inferImageMime(file.uri);
+            const resourceType = getResourceType(mimeType);
             await appendUploadFile(formData, file.uri, mimeType, fileName);
             formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
             formData.append("folder", folderName);
+            if (resourceType === "raw") {
+                formData.append("resource_type", "raw");
+            }
 
-            const response = await axios.post(CLOUDINARY_IMAGE_URL, formData, {
+            const response = await axios.post(getCloudinaryUrl(resourceType), formData, {
                 headers: { "Content-Type": "multipart/form-data" },
             });
 
@@ -226,6 +230,14 @@ export const uploadEncryptedFileToCloudinary = async (
     } catch (error: any) {
         console.log("uploadEncryptedFileToCloudinary error:", error);
         return { success: false, msg: error?.message || "Could not upload encrypted file" };
+    }
+};
+
+export const revokeDecryptedObjectUrl = (uri?: string | null) => {
+    if (Platform.OS === "web" && uri && uri.startsWith("blob:")) {
+        try {
+            URL.revokeObjectURL(uri);
+        } catch {}
     }
 };
 

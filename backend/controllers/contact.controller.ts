@@ -2,6 +2,7 @@ import { Response } from "express";
 import { AuthRequest } from "../middleware/auth";
 import User from "../modals/User";
 import { generateToken } from "../utils/token";
+import { sanitizeLastSeen } from "../utils/permissions";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -91,7 +92,7 @@ export const syncContacts = async (req: AuthRequest, res: Response): Promise<voi
                 ...regexConditions,
             ],
         })
-        .select("_id name avatar email phoneNumber blockedUsers")
+        .select("_id name avatar phoneNumber blockedUsers isOnline lastSeen privacy")
         .lean();
 
         const visibleUsers = matchedUsers.filter((u: any) => {
@@ -100,16 +101,18 @@ export const syncContacts = async (req: AuthRequest, res: Response): Promise<voi
             return !(u.blockedUsers || []).some((id: any) => id.toString() === String(req.userId));
         });
 
-        const formatted = visibleUsers.map(u => ({
-            id: u._id.toString(),
-            _id: u._id.toString(),
-            name: u.name,
-            avatar: u.avatar || null,
-            email: u.email,
-            phoneNumber: u.phoneNumber,
-            isOnline: false,
-            lastSeen: null,
-        }));
+        const formatted = visibleUsers.map((u: any) => {
+            const presence = sanitizeLastSeen(String(req.userId || ""), u, true);
+            return {
+                id: u._id.toString(),
+                _id: u._id.toString(),
+                name: u.name,
+                avatar: u.avatar || null,
+                phoneNumber: u.phoneNumber,
+                isOnline: presence.isOnline,
+                lastSeen: presence.lastSeen,
+            };
+        });
 
         res.json({
             success: true,
@@ -165,7 +168,15 @@ export const updatePhoneNumber = async (req: AuthRequest, res: Response): Promis
             return;
         }
 
-        if (normalizedEmail) {
+        const currentUserDoc = await User.findById(req.userId).select("email").lean();
+        if (!currentUserDoc) {
+            res.status(404).json({ success: false, msg: "User not found" });
+            return;
+        }
+
+        const updateFields: Record<string, any> = { phoneNumber: cleaned };
+        // Only allow setting email if the account currently has no email (prevent unverified email takeover/overwrite)
+        if (normalizedEmail && !currentUserDoc.email) {
             const existingEmail = await User.findOne({
                 _id: { $ne: req.userId },
                 email: { $eq: normalizedEmail },
@@ -174,18 +185,17 @@ export const updatePhoneNumber = async (req: AuthRequest, res: Response): Promis
                 res.status(400).json({ success: false, msg: "This email address is already linked to another Bydrop account" });
                 return;
             }
-        }
-
-        const updateFields: Record<string, any> = { phoneNumber: cleaned };
-        if (normalizedEmail) {
             updateFields.email = normalizedEmail;
+        } else if (normalizedEmail && currentUserDoc.email && currentUserDoc.email.toLowerCase() !== normalizedEmail) {
+            res.status(400).json({ success: false, msg: "Email address cannot be overwritten here" });
+            return;
         }
 
         const user = await User.findByIdAndUpdate(
             req.userId,
             updateFields,
             { new: true }
-        ).select("_id name email avatar phoneNumber customStatus theme");
+        ).select("_id name email avatar phoneNumber customStatus theme tokenVersion isModerator bio");
 
         if (!user) {
             res.status(404).json({ success: false, msg: "User not found" });
@@ -202,8 +212,12 @@ export const updatePhoneNumber = async (req: AuthRequest, res: Response): Promis
             token,
             user,
         });
-    } catch (error) {
+    } catch (error: any) {
         console.error("updatePhoneNumber error:", error instanceof Error ? error.message : error);
+        if (error?.code === 11000) {
+            res.status(400).json({ success: false, msg: "This phone number or email is already linked to another Bydrop account" });
+            return;
+        }
         res.status(500).json({ success: false, msg: "Failed to update phone number" });
     }
 };
@@ -239,7 +253,7 @@ export const findUserByPhone = async (req: AuthRequest, res: Response): Promise<
                 isDeleted: { $ne: true },
                 $or: conditions,
             })
-                .select("_id name avatar email phoneNumber blockedUsers")
+                .select("_id name avatar phoneNumber blockedUsers isOnline lastSeen privacy")
                 .lean(),
         ]);
 
@@ -257,6 +271,7 @@ export const findUserByPhone = async (req: AuthRequest, res: Response): Promise<
             return;
         }
 
+        const presence = sanitizeLastSeen(String(req.userId || ""), user, false);
         res.json({
             success: true,
             user: {
@@ -264,10 +279,9 @@ export const findUserByPhone = async (req: AuthRequest, res: Response): Promise<
                 _id: user._id.toString(),
                 name: user.name,
                 avatar: user.avatar || null,
-                email: user.email,
                 phoneNumber: user.phoneNumber,
-                isOnline: false,
-                lastSeen: null,
+                isOnline: presence.isOnline,
+                lastSeen: presence.lastSeen,
             },
         });
     } catch (error) {

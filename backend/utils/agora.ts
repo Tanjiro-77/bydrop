@@ -24,7 +24,8 @@ function cleanEnvValue(raw?: string): string {
 export function getAgoraServerConfig(): AgoraServerConfig {
     const appId = cleanEnvValue(process.env.AGORA_APP_ID) || cleanEnvValue(process.env.EXPO_PUBLIC_AGORA_APP_ID);
     const appCertificate = cleanEnvValue(process.env.AGORA_APP_CERTIFICATE);
-    const appIdOnly = process.env.AGORA_ALLOW_APP_ID_ONLY === "true";
+    const isProd = process.env.NODE_ENV === "production";
+    const appIdOnly = !isProd && process.env.AGORA_ALLOW_APP_ID_ONLY === "true";
 
     if (!appId) {
         return {

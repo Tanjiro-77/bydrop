@@ -153,15 +153,23 @@ export async function sendExpoPushNotifications(
     for (let i = 0; i < validMessages.length; i += 100) {
         const chunk = validMessages.slice(i, i + 100);
         try {
-            const response = await fetch(EXPO_PUSH_URL, {
-                method: "POST",
-                headers: {
-                    Accept: "application/json",
-                    "Accept-encoding": "gzip, deflate",
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify(chunk),
-            });
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 10_000);
+            let response: globalThis.Response;
+            try {
+                response = await fetch(EXPO_PUSH_URL, {
+                    method: "POST",
+                    headers: {
+                        Accept: "application/json",
+                        "Accept-encoding": "gzip, deflate",
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify(chunk),
+                    signal: controller.signal,
+                });
+            } finally {
+                clearTimeout(timeout);
+            }
 
             if (!response.ok) {
                 failed += chunk.length;
@@ -259,7 +267,7 @@ export async function sendMessagePushNotifications(params: {
             notificationsEnabled: { $ne: false },
             pushTokens: { $exists: true, $ne: [] },
         })
-            .select("_id pushTokens blockedUsers")
+            .select("_id pushTokens blockedUsers appPreferences")
             .lean(),
     ]);
 
@@ -273,6 +281,13 @@ export async function sendMessagePushNotifications(params: {
 
     if (filteredRecipients.length === 0) return;
 
+    const isHourInQuietWindow = (hour: number, startHour: number, endHour: number): boolean => {
+        if (startHour === endHour) return true;
+        return startHour < endHour
+            ? hour >= startHour && hour < endHour
+            : hour >= startHour || hour < endHour;
+    };
+
     const isGroup = conversation.type === "group";
     const senderName = sender.name || "New Message";
     const title = isGroup ? `${conversation.name || "Group"}` : senderName;
@@ -280,9 +295,24 @@ export async function sendMessagePushNotifications(params: {
     const body = isGroup ? `${senderName}: ${preview}` : preview;
     const conversationId = conversation._id.toString();
     const messageId = (message.id || message._id || "").toString();
+    const currentUtcHour = now.getUTCHours();
 
     const notifications: ExpoPushMessage[] = [];
     for (const recipient of filteredRecipients) {
+        const prefs = (recipient as any).appPreferences || {};
+        const quiet = prefs.quietHours;
+        const inQuietHours = Boolean(
+            quiet?.enabled &&
+            typeof quiet.startHour === "number" &&
+            typeof quiet.endHour === "number" &&
+            isHourInQuietWindow(currentUtcHour, quiet.startHour, quiet.endHour)
+        );
+        const hidePreview = Boolean(prefs.privacyShield?.hideNotificationPreview);
+        const soundEnabled = prefs.soundEnabled !== false;
+        const resolvedBody = hidePreview
+            ? (isGroup ? `${senderName}: New message` : "New message")
+            : body;
+
         const tokens = Array.isArray(recipient.pushTokens) ? recipient.pushTokens : [];
         for (const token of tokens) {
             if (!isValidExpoPushToken(token)) continue;
@@ -290,10 +320,10 @@ export async function sendMessagePushNotifications(params: {
                 to: token,
                 title,
                 subtitle: isGroup ? senderName : undefined,
-                body: isGroup ? preview : body,
-                sound: "notification.mp3",
-                priority: "high",
-                interruptionLevel: "time-sensitive",
+                body: resolvedBody,
+                sound: inQuietHours || !soundEnabled ? null : "notification.mp3",
+                priority: inQuietHours ? "normal" : "high",
+                interruptionLevel: inQuietHours ? "passive" : "time-sensitive",
                 mutableContent: true,
                 _contentAvailable: true,
                 ttl: 86400,

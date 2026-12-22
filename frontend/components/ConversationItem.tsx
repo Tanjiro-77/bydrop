@@ -365,12 +365,12 @@ const ConversationItem = ({
                     {/* Bottom row: Delivery tick + media icon + preview + unread pill */}
                     <View style={styles.bottomRow}>
                         <View style={styles.previewWrap}>
-                            {/* Delivery checkmarks if sent by me */}
+                            {/* Delivery checkmarks if sent by me (neutral until real server read receipts exist) */}
                             {isMyLastMessage && (
                                 <View style={styles.deliveryTickWrap}>
-                                    <Icons.Checks
+                                    <Icons.Check
                                         size={verticalScale(13)}
-                                        color={hasUnread ? colors.neutral400 : colors.sky}
+                                        color={colors.neutral400}
                                         weight="bold"
                                     />
                                 </View>
@@ -509,6 +509,8 @@ export default React.memo(ConversationItem, (prev, next) => {
         prev.item.lastMessage?.attachement === next.item.lastMessage?.attachement &&
         prev.item.lastMessage?.isDeleted === next.item.lastMessage?.isDeleted &&
         prev.item.lastMessage?.type === next.item.lastMessage?.type &&
+        prev.item.lastMessage?.senderId === next.item.lastMessage?.senderId &&
+        (prev.item.lastMessage as any)?.isViewOnce === (next.item.lastMessage as any)?.isViewOnce &&
         prev.item.participants?.length === next.item.participants?.length &&
         prev.showDivider === next.showDivider &&
         prev.searchQuery === next.searchQuery &&
@@ -516,6 +518,10 @@ export default React.memo(ConversationItem, (prev, next) => {
         prev.typingUser === next.typingUser &&
         prev.draftText === next.draftText &&
         prev.onLongPress === next.onLongPress &&
+        prev.onSwipePin === next.onSwipePin &&
+        prev.onSwipeToggleRead === next.onSwipeToggleRead &&
+        prev.onSwipeMute === next.onSwipeMute &&
+        prev.onSwipeArchive === next.onSwipeArchive &&
         prev.nickname === next.nickname &&
         prev.folderTag === next.folderTag &&
         prev.isSelectionMode === next.isSelectionMode &&

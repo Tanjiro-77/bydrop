@@ -87,11 +87,11 @@ const ContactProfileScreen = () => {
 
     useEffect(() => {
         if (!currentUser?.id || !userIdStr || isDirect === "false") {
-            setLoadingSafety(false);
+            Promise.resolve().then(() => setLoadingSafety(false));
             return;
         }
         let cancelled = false;
-        setLoadingSafety(true);
+        Promise.resolve().then(() => setLoadingSafety(true));
         const timer = setTimeout(() => {
             if (!cancelled) setLoadingSafety(false);
         }, 3000);
@@ -349,9 +349,13 @@ const ContactProfileScreen = () => {
     const handleShareContact = async () => {
         hapticTap("medium");
         try {
+            const shareLink = userIdStr ? `https://bydrop.app/u/${userIdStr}` : "";
+            const message = shareLink
+                ? `Connect with ${displayName} on Bydrop Messenger: ${shareLink}`
+                : `Connect with ${displayName} on Bydrop Messenger!`;
             await Share.share({
                 title: `Contact - ${displayName}`,
-                message: `Connect with ${displayName} on Bydrop Messenger! ✨`,
+                message,
             });
         } catch (_) {}
     };
@@ -637,7 +641,7 @@ const ContactProfileScreen = () => {
                                     End-to-End Encrypted 🔒
                                 </Typo>
                                 <Typo size={11.5} color={colors.neutral500} style={{ marginTop: 3, lineHeight: 16 }}>
-                                    Messages and calls are secured with X25519 + XSalsa20-Poly1305 end-to-end encryption.
+                                    Messages use X25519 + XSalsa20-Poly1305 end-to-end encryption.
                                 </Typo>
                                 {safetyNumber ? (
                                     <View style={{ marginTop: 8, padding: 8, borderRadius: 8, backgroundColor: colors.neutral100 }}>

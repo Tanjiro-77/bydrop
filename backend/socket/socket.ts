@@ -54,7 +54,7 @@ export function intializeSocket(server: any): SocketIOServer {
     }
 
     io.use((socket: Socket, next) => {
-        const token = socket.handshake.auth.token;
+        const token = socket.handshake?.auth?.token;
         if (!token) {
             return next(new Error("Authentication error: no token provided"));
         }
@@ -100,7 +100,13 @@ export function intializeSocket(server: any): SocketIOServer {
             const eventName = packet[0];
             const args = packet.slice(1);
             if (args.some((arg) => hasDangerousKeys(arg))) {
-                socket.emit(String(eventName), { success: false, msg: "Invalid payload parameters" });
+                const errEvent =
+                    eventName === "newMessage"
+                        ? "messageAck"
+                        : eventName === "call:invite"
+                        ? "call:failed"
+                        : String(eventName);
+                socket.emit(errEvent, { success: false, msg: "Invalid payload parameters" });
                 return;
             }
             next();
@@ -119,11 +125,12 @@ export function intializeSocket(server: any): SocketIOServer {
                     userId,
                     { isOnline: true, lastSeen: null },
                     { new: true }
-                ).select("privacy isOnline lastSeen").lean(),
-                Conversation.find({ participants: userId }).select("_id type").lean(),
+                ).select("privacy isOnline lastSeen blockedUsers").lean(),
+                Conversation.find({ participants: userId }).select("_id type participants").lean(),
             ]);
 
             socket.data.privacy = me?.privacy || {};
+            const myBlocked = new Set(((me as any)?.blockedUsers || []).map((id: any) => id.toString()));
 
             conversations.forEach(conversation => {
                 socket.join(conversation._id.toString());
@@ -133,6 +140,10 @@ export function intializeSocket(server: any): SocketIOServer {
                 const visibility = me.privacy?.lastSeen || "everyone";
                 conversations.forEach(conversation => {
                     const isContact = conversation.type === "direct";
+                    if (isContact) {
+                        const otherId = (conversation.participants || []).map((p: any) => p.toString()).find((id: string) => id !== userId);
+                        if (otherId && myBlocked.has(otherId)) return;
+                    }
                     const status = sanitizeLastSeen("broadcast", me, isContact);
                     if (!status.hidden) {
                         socket.to(conversation._id.toString()).emit("userStatus", {
@@ -171,6 +182,12 @@ export function intializeSocket(server: any): SocketIOServer {
                         avatar: callerDoc?.avatar || "",
                     },
                     calleeId: userId,
+                    ...(pendingCall.e2eeMediaKey && pendingCall.e2eeMediaSalt
+                        ? {
+                              e2eeMediaKey: pendingCall.e2eeMediaKey,
+                              e2eeMediaSalt: pendingCall.e2eeMediaSalt,
+                          }
+                        : {}),
                 });
             }
         } catch (callErr) {
@@ -204,17 +221,22 @@ export function intializeSocket(server: any): SocketIOServer {
                     userId,
                     { isOnline: false, lastSeen },
                     { new: true }
-                ).select("privacy").lean();
+                ).select("privacy blockedUsers").lean();
 
                 const visibility = updated?.privacy?.lastSeen || "everyone";
                 if (visibility === "nobody") return;
+                const myBlocked = new Set(((updated as any)?.blockedUsers || []).map((id: any) => id.toString()));
 
                 const conversations = await Conversation.find({
                     participants: userId
-                }).select("_id type").lean();
+                }).select("_id type participants").lean();
 
                 conversations.forEach(conversation => {
                     if (visibility === "contacts" && conversation.type !== "direct") return;
+                    if (conversation.type === "direct") {
+                        const otherId = (conversation.participants || []).map((p: any) => p.toString()).find((id: string) => id !== userId);
+                        if (otherId && myBlocked.has(otherId)) return;
+                    }
                     socket.to(conversation._id.toString()).emit("userStatus", {
                         userId,
                         isOnline: false,

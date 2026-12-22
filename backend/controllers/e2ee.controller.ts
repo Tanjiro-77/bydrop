@@ -5,20 +5,28 @@ import Conversation from "../modals/Conversation";
 import { getIO } from "../socket/io";
 import { areBlocked } from "../utils/permissions";
 
+const STRICT_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const MAX_BACKUP_FIELD_CHARS = 4096;
+
 function isValidBase64Key(val: unknown, expectedByteLength = 32): boolean {
-    if (typeof val !== "string" || !val.trim()) return false;
+    if (typeof val !== "string") return false;
+    const trimmed = val.trim();
+    if (!trimmed || !STRICT_BASE64_RE.test(trimmed)) return false;
     try {
-        const buf = Buffer.from(val.trim(), "base64");
+        const buf = Buffer.from(trimmed, "base64");
         return buf.length === expectedByteLength;
     } catch {
         return false;
     }
 }
 
-function isValidMinBase64Length(val: unknown, minByteLength: number): boolean {
-    if (typeof val !== "string" || !val.trim()) return false;
+function isValidMinBase64Length(val: unknown, minByteLength: number, maxByteLength = 4096): boolean {
+    if (typeof val !== "string") return false;
+    const trimmed = val.trim();
+    if (!trimmed || trimmed.length > maxByteLength * 2 || !STRICT_BASE64_RE.test(trimmed)) return false;
     try {
-        return Buffer.from(val.trim(), "base64").length >= minByteLength;
+        const len = Buffer.from(trimmed, "base64").length;
+        return len >= minByteLength && len <= maxByteLength;
     } catch {
         return false;
     }
@@ -62,21 +70,57 @@ export async function publishE2EEKey(req: Request, res: Response) {
 
         if (keyBackup && typeof keyBackup === "object") {
             const { ciphertext, nonce, salt, kdfVersion } = keyBackup;
-            if (typeof ciphertext === "string" && typeof nonce === "string" && typeof salt === "string") {
+            if (
+                typeof ciphertext === "string" &&
+                typeof nonce === "string" &&
+                typeof salt === "string" &&
+                ciphertext.length <= MAX_BACKUP_FIELD_CHARS &&
+                nonce.length <= 256 &&
+                salt.length <= 256 &&
+                STRICT_BASE64_RE.test(ciphertext.trim()) &&
+                STRICT_BASE64_RE.test(nonce.trim()) &&
+                STRICT_BASE64_RE.test(salt.trim())
+            ) {
                 update.e2eeKeyBackup = {
-                    ciphertext,
-                    nonce,
-                    salt,
-                    kdfVersion: typeof kdfVersion === "number" ? kdfVersion : 1,
+                    ciphertext: ciphertext.trim(),
+                    nonce: nonce.trim(),
+                    salt: salt.trim(),
+                    kdfVersion: typeof kdfVersion === "number" && Number.isFinite(kdfVersion) ? Math.floor(kdfVersion) : 1,
                 };
             }
         }
 
-        const updated = await User.findByIdAndUpdate(userId, { $set: update }, { new: true })
+        const updated = await User.findOneAndUpdate(
+            {
+                _id: userId,
+                $or: [
+                    { e2eePublicKey: { $in: ["", null] } },
+                    { e2eePublicKey: { $exists: false } },
+                    { e2eeKeyVersion: { $lt: newKeyVersion } },
+                ],
+            },
+            { $set: update },
+            { new: true }
+        )
             .select("_id e2eePublicKey e2eeKeyVersion e2eeKeyFingerprint")
             .lean();
 
-        if (!updated) return res.status(404).json({ success: false, msg: "User not found" });
+        if (!updated) {
+            const latest = await User.findById(userId)
+                .select("e2eePublicKey e2eeKeyVersion e2eeKeyFingerprint")
+                .lean();
+            if (!latest) return res.status(404).json({ success: false, msg: "User not found" });
+            return res.status(409).json({
+                success: false,
+                msg: "E2EE key already exists with equal or higher version. Use key rotation for updates.",
+                data: {
+                    userId,
+                    publicKey: latest.e2eePublicKey,
+                    keyVersion: latest.e2eeKeyVersion,
+                    fingerprint: latest.e2eeKeyFingerprint || "",
+                },
+            });
+        }
 
         return res.json({
             success: true,
@@ -171,6 +215,57 @@ export async function getBatchPublicKeys(req: Request, res: Response) {
     }
 }
 
+export async function updateE2EEKeyBackup(req: Request, res: Response) {
+    try {
+        const userId = (req as any).user?.id;
+        if (!userId) return res.status(401).json({ success: false, msg: "Unauthorized" });
+
+        const { keyBackup } = req.body || {};
+        if (!keyBackup || typeof keyBackup !== "object") {
+            return res.status(400).json({ success: false, msg: "Valid keyBackup object is required" });
+        }
+        const { ciphertext, nonce, salt, kdfVersion } = keyBackup;
+        if (
+            !isValidMinBase64Length(ciphertext, 16, MAX_BACKUP_FIELD_CHARS) ||
+            !isValidBase64Key(nonce, 24) ||
+            !isValidMinBase64Length(salt, 8, 128)
+        ) {
+            return res.status(400).json({ success: false, msg: "Invalid keyBackup fields" });
+        }
+
+        const updated = await User.findByIdAndUpdate(
+            userId,
+            {
+                $set: {
+                    e2eeKeyBackup: {
+                        ciphertext: String(ciphertext).trim(),
+                        nonce: String(nonce).trim(),
+                        salt: String(salt).trim(),
+                        kdfVersion: typeof kdfVersion === "number" && Number.isFinite(kdfVersion) ? Math.floor(kdfVersion) : 3,
+                    },
+                },
+            },
+            { new: true }
+        )
+            .select("_id e2eeKeyVersion e2eeKeyFingerprint")
+            .lean();
+
+        if (!updated) return res.status(404).json({ success: false, msg: "User not found" });
+
+        return res.json({
+            success: true,
+            msg: "E2EE key backup updated",
+            data: {
+                keyVersion: updated.e2eeKeyVersion || 1,
+                fingerprint: updated.e2eeKeyFingerprint || "",
+            },
+        });
+    } catch (error: any) {
+        console.error("updateE2EEKeyBackup error:", error);
+        return res.status(500).json({ success: false, msg: "Failed to save E2EE key backup" });
+    }
+}
+
 export async function getE2EEKeyBackup(req: Request, res: Response) {
     try {
         const userId = (req as any).user?.id;
@@ -252,22 +347,33 @@ export async function setConversationKeys(req: Request, res: Response) {
             return res.status(403).json({ success: false, msg: "Not a member of this conversation" });
         }
 
+        const currentConvVersion = conversation.e2eeKeyVersion || 1;
+        const maxAllowedVersion = currentConvVersion + 1;
+        const requestedConvVersion = typeof keyVersion === "number" && Number.isFinite(keyVersion) && keyVersion >= 1
+            ? Math.min(Math.floor(keyVersion), maxAllowedVersion)
+            : currentConvVersion;
+
         const sanitizedEntries = encryptedKeys
             .filter((e: any) =>
                 e &&
                 isValidObjectId(String(e.userId)) &&
                 participantSet.has(String(e.userId)) &&
-                isValidMinBase64Length(e.encryptedKey, 48) &&
+                isValidMinBase64Length(e.encryptedKey, 48, 256) &&
                 isValidBase64Key(e.nonce, 24) &&
                 isValidBase64Key(e.senderPublicKey, 32)
             )
-            .map((e: any) => ({
-                userId: e.userId,
-                encryptedKey: String(e.encryptedKey).trim(),
-                nonce: String(e.nonce).trim(),
-                senderPublicKey: e.senderPublicKey.trim(),
-                keyVersion: typeof e.keyVersion === "number" && e.keyVersion >= 1 ? Math.floor(e.keyVersion) : (typeof keyVersion === "number" && keyVersion >= 1 ? Math.floor(keyVersion) : 1),
-            }));
+            .map((e: any) => {
+                const rawVer = typeof e.keyVersion === "number" && Number.isFinite(e.keyVersion) && e.keyVersion >= 1
+                    ? Math.floor(e.keyVersion)
+                    : requestedConvVersion;
+                return {
+                    userId: e.userId,
+                    encryptedKey: String(e.encryptedKey).trim(),
+                    nonce: String(e.nonce).trim(),
+                    senderPublicKey: e.senderPublicKey.trim(),
+                    keyVersion: Math.min(rawVer, maxAllowedVersion),
+                };
+            });
 
         if (sanitizedEntries.length === 0) {
             return res.status(400).json({ success: false, msg: "No valid encryptedKeys entries" });
@@ -286,12 +392,25 @@ export async function setConversationKeys(req: Request, res: Response) {
             }
         }
 
-        conversation.isEncrypted = true;
-        if (typeof keyVersion === "number" && keyVersion >= 1) {
-            conversation.e2eeKeyVersion = Math.floor(keyVersion);
+        const nextConvVersion = Math.max(currentConvVersion, requestedConvVersion);
+        const mergedKeys = Array.from(existingMap.values());
+        const savedConv = await Conversation.findOneAndUpdate(
+            { _id: conversationId, participants: userId },
+            {
+                $set: {
+                    isEncrypted: true,
+                    e2eeKeyVersion: nextConvVersion,
+                    encryptedKeys: mergedKeys,
+                },
+            },
+            { new: true }
+        ).select("e2eeKeyVersion encryptedKeys");
+
+        if (!savedConv) {
+            return res.status(404).json({ success: false, msg: "Conversation not found" });
         }
-        conversation.encryptedKeys = Array.from(existingMap.values());
-        await conversation.save();
+        const finalVersion = savedConv.e2eeKeyVersion || nextConvVersion;
+        const finalKeys = savedConv.encryptedKeys || mergedKeys;
 
         try {
             const io = getIO();
@@ -299,8 +418,8 @@ export async function setConversationKeys(req: Request, res: Response) {
                 success: true,
                 data: {
                     conversationId,
-                    e2eeKeyVersion: conversation.e2eeKeyVersion || 1,
-                    encryptedKeys: conversation.encryptedKeys,
+                    e2eeKeyVersion: finalVersion,
+                    encryptedKeys: finalKeys,
                 },
             });
         } catch {
@@ -311,8 +430,8 @@ export async function setConversationKeys(req: Request, res: Response) {
             success: true,
             data: {
                 conversationId,
-                e2eeKeyVersion: conversation.e2eeKeyVersion || 1,
-                encryptedKeys: conversation.encryptedKeys,
+                e2eeKeyVersion: finalVersion,
+                encryptedKeys: finalKeys,
             },
         });
     } catch (error: any) {

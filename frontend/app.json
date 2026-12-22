@@ -2,7 +2,7 @@
   "expo": {
     "name": "Bydrop",
     "slug": "frontend",
-    "version": "4.2.1",
+    "version": "5.0.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": [
@@ -39,12 +39,41 @@
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.USE_FULL_SCREEN_INTENT"
       ],
-      "package": "com.bydrop.chat"
+      "package": "com.bydrop.chat",
+      "versionCode": 13,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "bydrop.app",
+              "pathPrefix": "/u/"
+            },
+            {
+              "scheme": "https",
+              "host": "www.bydrop.app",
+              "pathPrefix": "/g/"
+            },
+            {
+              "scheme": "https",
+              "host": "bydrop.app",
+              "pathPrefix": "/g/"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
     },
     "ios": {
       "bundleIdentifier": "com.bydrop.chat",
-      "buildNumber": "11",
+      "buildNumber": "13",
       "supportsTablet": false,
+      "associatedDomains": [
+        "applinks:bydrop.app",
+        "applinks:www.bydrop.app"
+      ],
       "infoPlist": {
         "NSCameraUsageDescription": "Bydrop needs access to your camera to take photos and record video for chats and stories.",
         "NSMicrophoneUsageDescription": "Bydrop needs access to your microphone to record voice messages and make audio/video calls.",
@@ -57,7 +86,7 @@
           "fetch",
           "remote-notification"
         ],
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": true
       }
     },
     "web": {

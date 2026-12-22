@@ -15,7 +15,7 @@ import authRoutes from "./routes/auth.routes";
 import appRoutes from "./routes/app.routes";
 import errorReportRoutes from "./routes/errorReport.routes";
 import { intializeSocket } from "./socket/socket";
-import { startScheduledMessageWorker } from "./services/scheduledWorker";
+import { startScheduledMessageWorker, stopScheduledMessageWorker } from "./services/scheduledWorker";
 
 // Only override DNS servers if explicitly configured, preserving VPC/internal DNS by default
 if (process.env.SET_PUBLIC_DNS === "true") {
@@ -57,7 +57,8 @@ app.use(cors({
             if (configuredOrigins.includes(origin)) {
                 callback(null, true);
             } else {
-                callback(new Error("Origin not allowed by CORS"));
+                const err = Object.assign(new Error("Origin not allowed by CORS"), { status: 403 });
+                callback(err);
             }
             return;
         }
@@ -65,7 +66,8 @@ app.use(cors({
             callback(null, true);
             return;
         }
-        callback(new Error("Origin not allowed by CORS"));
+        const err = Object.assign(new Error("Origin not allowed by CORS"), { status: 403 });
+        callback(err);
     },
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
@@ -73,15 +75,24 @@ app.use(cors({
 
 app.use("/auth", authRoutes);
 app.use("/api", appRoutes);
+import { authMiddleware } from "./middleware/auth";
+import { requireModerator, getErrorReports, updateReportStatus } from "./controllers/errorReport.controller";
 app.use("/api/errors", errorReportRoutes);
-app.use("/api/admin", errorReportRoutes);
+app.get("/api/admin/reports", authMiddleware, requireModerator, getErrorReports);
+app.patch("/api/admin/reports/:id/status", authMiddleware, requireModerator, updateReportStatus);
 
 app.get("/", (req, res) => {
     res.send("Server is running");
 });
 
-app.get("/health", (req, res) => {
-    res.json({ status: "healthy", timestamp: new Date().toISOString() });
+app.get("/health", async (req, res) => {
+    const mongoose = await import("mongoose");
+    const dbReady = mongoose.default.connection.readyState === 1;
+    res.status(dbReady ? 200 : 503).json({
+        status: dbReady ? "healthy" : "degraded",
+        db: dbReady ? "connected" : "disconnected",
+        timestamp: new Date().toISOString(),
+    });
 });
 
 // Express global error handler: never expose stack traces, file paths, or Mongoose internals
@@ -125,7 +136,20 @@ if (require.main === module) {
 
     const shutdown = () => {
         console.log("Shutting down gracefully...");
-        server.close(() => {
+        stopScheduledMessageWorker();
+        server.close(async () => {
+            try {
+                const { getIO } = await import("./socket/io");
+                getIO().close();
+            } catch {
+                // Socket may not be initialized
+            }
+            try {
+                const mongoose = await import("mongoose");
+                await mongoose.default.disconnect();
+            } catch {
+                // Ignore disconnect errors on shutdown
+            }
             console.log("HTTP server closed.");
             process.exit(0);
         });

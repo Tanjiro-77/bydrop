@@ -61,7 +61,7 @@ const SECURITY_SECTIONS: LegalSection[] = [
         bullets: [
             "Passwords are salted and hashed with bcrypt (cost factor 12) before storage and never stored in plaintext. Password resets use single-use, cryptographically random tokens expiring in 15 minutes.",
             "Authenticated sessions use signed HS256 JSON Web Tokens (JWT) with a 30-day expiration, server-side signature verification, and immediate tokenVersion revocation upon logout, password change, password reset, or account deletion.",
-            "Optional Google Sign-In relies on OAuth 2.0 authentication without exposing your Google password to Bydrop.",
+            "Google Sign-In (In Development): Optional Google Sign-In is currently in development and disabled in this release. When enabled, it will rely on OAuth 2.0 authentication without exposing your Google password to Bydrop.",
         ],
     },
     {
@@ -71,7 +71,7 @@ const SECURITY_SECTIONS: LegalSection[] = [
         ],
         bullets: [
             "Hardware-Backed Local Storage: JWTs, E2EE private keys, and salted PIN hashes are stored in hardware-backed SecureStore rather than plaintext storage.",
-            "Secret Chat Vault & App Lock: Protect the app or hidden Vault chats behind a salted PIN with brute-force lockout and optional biometric authentication; View-Once media automatically hides when the app moves to the background.",
+            "Secret Chat Vault & App Lock: Protect the app or hidden Vault chats behind a salted 4-digit PIN with persistent brute-force lockout; View-Once media automatically hides when the app moves to the background.",
             "Granular OS Permissions: Inspect live Camera, Microphone, Photos, Contacts, and Notification status at any time and toggle access off whenever you want.",
             "Quick Log Out & Revocation: Signing out immediately revokes your server session token, clears your local token and push token, and disconnects your active socket.",
         ],
@@ -92,7 +92,7 @@ const SECURITY_SECTIONS: LegalSection[] = [
     {
         title: "Your Security Best Practices",
         bullets: [
-            "Use a strong, unique password of at least 8 characters for your Bydrop account.",
+            "Use a strong, unique password (8+ characters recommended) for your Bydrop account.",
             "Enable Secret Chat Vault PIN and device screen lock if you share your phone.",
             "Keep Bydrop updated to the latest version from Google Play to receive security and stability fixes.",
         ],

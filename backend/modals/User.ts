@@ -9,7 +9,6 @@ const userSchema = new Schema<UserProps>({
         sparse: true,
         lowercase: true,
         trim: true,
-        index: true,
     },
     password: {
         type: String,
@@ -25,7 +24,6 @@ const userSchema = new Schema<UserProps>({
         type: String,
         sparse: true,
         unique: true,
-        index: true,
         trim: true,
     },
     authProvider: {
@@ -41,6 +39,11 @@ const userSchema = new Schema<UserProps>({
     avatar: {
         type: String,
         default: "",
+    },
+    bio: {
+        type: String,
+        default: "",
+        maxlength: 200,
     },
     created: {
         type: Date,

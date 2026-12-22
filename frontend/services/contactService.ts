@@ -1,5 +1,5 @@
 import axios from "axios";
-import * as Contacts from "expo-contacts/legacy";
+import * as Contacts from "expo-contacts";
 import { API_URL } from "../constants";
 
 export interface PhoneContactItem {
@@ -99,6 +99,7 @@ export const syncContactsWithBackend = async (
                 headers: {
                     Authorization: `Bearer ${token}`,
                 },
+                timeout: 15000,
             }
         );
         return response.data;
@@ -123,6 +124,7 @@ export const updateUserPhoneNumber = async (
                 headers: {
                     Authorization: `Bearer ${token}`,
                 },
+                timeout: 10000,
             }
         );
         return response.data;
@@ -146,6 +148,7 @@ export const findUserByPhoneNumber = async (
                 headers: {
                     Authorization: `Bearer ${token}`,
                 },
+                timeout: 10000,
             }
         );
         return response.data;

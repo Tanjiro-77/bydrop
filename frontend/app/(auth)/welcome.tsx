@@ -45,7 +45,7 @@ const Welcome = () => {
 
           <View style={styles.versionBadge}>
             <Typo size={10} fontWeight="800" color={colors.neutral900} textProps={{ numberOfLines: 1 }}>
-              V4.2.1 RELEASE
+              MESSENGER
             </Typo>
           </View>
         </Animated.View>

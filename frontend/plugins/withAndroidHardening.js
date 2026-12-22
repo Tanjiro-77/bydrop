@@ -8,6 +8,16 @@ const {
 } = require("@expo/config-plugins");
 
 const PROGUARD_MARKER = "# Bydrop Play Store Release Hardening Rules";
+const NETWORK_SECURITY_CONFIG_XML = `<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
+`;
+
 const PROGUARD_RULES = `
 ${PROGUARD_MARKER}
 -keepattributes LineNumberTable,SourceFile
@@ -42,7 +52,7 @@ function withAndroidHardening(config) {
     return modConfig;
   });
 
-  // 1. Enforce allowBackup=false and usesCleartextTraffic=false in AndroidManifest.xml
+  // 1. Enforce allowBackup=false, usesCleartextTraffic=false, and network_security_config in AndroidManifest.xml
   config = withAndroidManifest(config, (modConfig) => {
     const app = modConfig.modResults.manifest.application?.[0];
     if (app && app.$) {
@@ -51,11 +61,14 @@ function withAndroidHardening(config) {
         process.env.EAS_BUILD_PROFILE === "development" ||
         process.env.EXPO_ALLOW_CLEARTEXT === "true";
       app.$["android:usesCleartextTraffic"] = isDevClient ? "true" : "false";
+      if (!isDevClient) {
+        app.$["android:networkSecurityConfig"] = "@xml/network_security_config";
+      }
     }
     return modConfig;
   });
 
-  // 2. Enable R8/ProGuard minification and resource shrinking for release builds
+  // 2. Enforce Android 16 (API 36) for 2026 Play Store / PhonePe Appstore compliance + R8/ProGuard shrinking
   config = withGradleProperties(config, (modConfig) => {
     const props = modConfig.modResults;
     const upsert = (key, value) => {
@@ -68,6 +81,9 @@ function withAndroidHardening(config) {
     };
     upsert("android.enableMinifyInReleaseBuilds", "true");
     upsert("android.enableShrinkResourcesInReleaseBuilds", "true");
+    upsert("android.compileSdkVersion", "36");
+    upsert("android.targetSdkVersion", "36");
+    upsert("android.buildToolsVersion", "36.0.0");
     return modConfig;
   });
 
@@ -87,10 +103,19 @@ function withAndroidHardening(config) {
         }
       }
 
-      // 4. Create sentry.properties with org/project for source map uploads (optional)
-      // Note: With disableAutoUpload: true and SENTRY_DISABLE_AUTO_UPLOAD=true,
-      // the Sentry Gradle plugin upload task is skipped. This file is kept for
-      // potential future use or manual uploads.
+      // 3b. Write strict HTTPS-only network_security_config.xml
+      const xmlDir = path.join(
+        modConfig.modRequest.platformProjectRoot,
+        "app",
+        "src",
+        "main",
+        "res",
+        "xml"
+      );
+      fs.mkdirSync(xmlDir, { recursive: true });
+      fs.writeFileSync(path.join(xmlDir, "network_security_config.xml"), NETWORK_SECURITY_CONFIG_XML);
+
+      // 4. Create sentry.properties only when org/project are explicitly configured (no empty authToken)
       const sentryPropsPath = path.join(
         modConfig.modRequest.platformProjectRoot,
         "sentry.properties"
@@ -98,9 +123,11 @@ function withAndroidHardening(config) {
       const sentryOrg = process.env.SENTRY_ORG;
       const sentryProject = process.env.SENTRY_PROJECT;
       if (sentryOrg && sentryProject) {
-        // Format: defaults.org and defaults.project for sentry-cli compatibility
-        const sentryContent = `defaults.org = ${sentryOrg}\ndefaults.project = ${sentryProject}\nauthToken = \n`;
-        fs.writeFileSync(sentryPropsPath, sentryContent);
+        const lines = [`defaults.org = ${sentryOrg}`, `defaults.project = ${sentryProject}`];
+        if (process.env.SENTRY_AUTH_TOKEN) {
+          lines.push(`auth.token = ${process.env.SENTRY_AUTH_TOKEN}`);
+        }
+        fs.writeFileSync(sentryPropsPath, lines.join("\n") + "\n");
       }
 
       return modConfig;

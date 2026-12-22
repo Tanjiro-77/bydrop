@@ -25,7 +25,10 @@ export async function searchAll(req: AuthRequest, res: Response) {
             return;
         }
 
-        const myConversations = await Conversation.find({ participants: userId })
+        const myConversations = await Conversation.find({
+            participants: userId,
+            deletedFor: { $ne: userId },
+        })
             .select("_id type name participants")
             .lean();
         const convIds = myConversations.map((c) => c._id);
@@ -49,11 +52,15 @@ export async function searchAll(req: AuthRequest, res: Response) {
 
             if (knownIds.length > 0) {
                 tasks.push(
-                    User.find({
-                        _id: { $in: knownIds },
-                        $or: [{ name: rx }, { email: rx }, { phoneNumber: rx }],
-                    }).select("name email phoneNumber avatar").limit(12).lean().then((rows) => {
-                        result.users = rows;
+                    User.findById(userId).select("blockedUsers").lean().then(async (me) => {
+                        const myBlocked = new Set((me?.blockedUsers || []).map((id: any) => id.toString()));
+                        const rows = await User.find({
+                            _id: { $in: knownIds },
+                            isDeleted: { $ne: true },
+                            blockedUsers: { $ne: userId },
+                            $or: [{ name: rx }, { email: rx }, { phoneNumber: rx }],
+                        }).select("name email phoneNumber avatar").limit(12).lean();
+                        result.users = rows.filter((u: any) => !myBlocked.has(u._id.toString()));
                     })
                 );
             }
@@ -63,6 +70,7 @@ export async function searchAll(req: AuthRequest, res: Response) {
             tasks.push(
                 Conversation.find({
                     participants: userId,
+                    deletedFor: { $ne: userId },
                     $or: [{ name: rx }, { description: rx }],
                 }).select("name avatar type participants").limit(12).lean().then((rows) => {
                     result.conversations = rows;
@@ -172,26 +180,27 @@ export async function translateText(req: AuthRequest, res: Response) {
             return;
         }
 
-        const cleanSourceLang =
-            typeof sourceLang === "string" && /^[a-zA-Z]{2,5}(-[a-zA-Z0-9]{2,5})?$/.test(sourceLang.trim())
-                ? sourceLang.trim()
-                : safeTargetLang.toLowerCase() === "en"
-                ? "es"
-                : "en";
+        const normalizedTarget = safeTargetLang.toLowerCase();
+        const hasExplicitSource = typeof sourceLang === "string" && /^[a-zA-Z]{2,5}(-[a-zA-Z0-9]{2,5})?$/.test(sourceLang.trim());
+        if (!hasExplicitSource) {
+            res.status(400).json({ success: false, msg: "sourceLang is required for accurate translation" });
+            return;
+        }
+        const cleanSourceLang = sourceLang!.trim().toLowerCase();
 
-        if (cleanSourceLang.toLowerCase() === safeTargetLang.toLowerCase()) {
+        if (cleanSourceLang === normalizedTarget) {
             res.json({ success: true, data: { translatedText: safeText, cached: false } });
             return;
         }
 
-        const hash = crypto.createHash("sha256").update(`${safeText}::${cleanSourceLang}::${safeTargetLang}`).digest("hex");
-        const cached = await TranslationCache.findOne({ sourceHash: hash, targetLang: { $eq: safeTargetLang } }).lean();
+        const hash = crypto.createHash("sha256").update(`${safeText}::${cleanSourceLang}::${normalizedTarget}`).digest("hex");
+        const cached = await TranslationCache.findOne({ sourceHash: hash, targetLang: { $eq: normalizedTarget } }).lean();
         if (cached) {
             res.json({ success: true, data: { translatedText: cached.translatedText, cached: true } });
             return;
         }
 
-        const langPair = `${encodeURIComponent(cleanSourceLang)}|${encodeURIComponent(safeTargetLang)}`;
+        const langPair = `${encodeURIComponent(cleanSourceLang)}|${encodeURIComponent(normalizedTarget)}`;
         const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(safeText)}&langpair=${langPair}`;
         
         // Use timeout to prevent hanging on external API
@@ -214,11 +223,12 @@ export async function translateText(req: AuthRequest, res: Response) {
         if (!translatedText || typeof translatedText !== "string") throw new Error("Could not translate");
 
         await TranslationCache.findOneAndUpdate(
-            { sourceHash: hash, targetLang: safeTargetLang },
+            { sourceHash: hash, targetLang: normalizedTarget },
             {
                 $setOnInsert: {
                     sourceHash: hash,
-                    targetLang: safeTargetLang,
+                    sourceLang: cleanSourceLang,
+                    targetLang: normalizedTarget,
                     sourceText: safeText,
                     translatedText,
                 },

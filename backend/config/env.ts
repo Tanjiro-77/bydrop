@@ -40,10 +40,17 @@ export function getMongoUri(env: NodeJS.ProcessEnv = process.env): string {
 export function getAllowedOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
     const raw = (env.ALLOWED_ORIGINS || "").trim();
     if (!raw) return [];
+    const isProd = env.NODE_ENV === "production";
     return raw
         .split(",")
-        .map((origin) => origin.trim())
-        .filter(Boolean);
+        .map((origin) => origin.trim().replace(/\/+$/, ""))
+        .filter((origin) => {
+            if (!origin) return false;
+            if (isProd && origin !== "*" && !/^https:\/\//i.test(origin)) {
+                return false;
+            }
+            return true;
+        });
 }
 
 /**
@@ -92,6 +99,7 @@ export function validateStartupEnv(env: NodeJS.ProcessEnv = process.env): void {
             "DEEPGRAM_API_KEY",
             "GOOGLE_CLIENT_ID",
             "GOOGLE_ANDROID_CLIENT_ID",
+            "GOOGLE_IOS_CLIENT_ID",
         ];
         for (const key of secretEnvKeys) {
             if (isPlaceholderValue(env[key])) {

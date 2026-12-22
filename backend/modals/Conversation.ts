@@ -54,7 +54,7 @@ const ConversationSchema = new Schema<ConversationProps>({
         editInfo: { type: String, enum: ["all", "admins"], default: "admins" },
         addMembers: { type: String, enum: ["all", "admins"], default: "admins" },
     },
-    inviteCode: { type: String, unique: true, sparse: true, index: true },
+    inviteCode: { type: String, unique: true, sparse: true },
     disappearingSeconds: { type: Number, default: 0 },
     wallpaper: { type: String, default: "" },
     pinnedMessages: [
@@ -96,7 +96,7 @@ const ConversationSchema = new Schema<ConversationProps>({
     ],
     isEncrypted: {
         type: Boolean,
-        default: true,
+        default: false,
     },
     e2eeKeyVersion: {
         type: Number,

@@ -25,7 +25,7 @@
         "buildType": "apk"
       },
       "ios": {
-        "simulator": true
+        "simulator": false
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://bubbly-chatapp.onrender.com",
@@ -38,6 +38,17 @@
         "buildType": "app-bundle"
       },
       "ios": {},
+      "env": {
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true",
+        "EXPO_PUBLIC_API_URL": "https://bubbly-chatapp.onrender.com",
+        "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "493253965375-eei3vn5udr0r1l0hdmitjiutqtg6v2ip.apps.googleusercontent.com"
+      }
+    },
+    "indus-apk": {
+      "distribution": "store",
+      "android": {
+        "buildType": "apk"
+      },
       "env": {
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
         "EXPO_PUBLIC_API_URL": "https://bubbly-chatapp.onrender.com",

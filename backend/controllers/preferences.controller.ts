@@ -87,7 +87,7 @@ function sanitizePreferencesPayload(userDoc: any) {
                     : true,
             storyPrivacy: ALLOWED_STORY_PRIVACY.has(serverPrivacy.storyPrivacy)
                 ? serverPrivacy.storyPrivacy
-                : "everyone",
+                : "contacts",
             storyHiddenFrom: Array.isArray(serverPrivacy.storyHiddenFrom)
                 ? serverPrivacy.storyHiddenFrom.map((id: any) => String(id))
                 : [],
@@ -144,7 +144,7 @@ export async function updateUserPreferences(req: AuthRequest, res: Response): Pr
         }
 
         const existing = await User.findById(userId)
-            .select("notificationsEnabled callRingtone theme privacy appPreferences")
+            .select("notificationsEnabled callRingtone theme privacy appPreferences isModerator")
             .lean();
         if (!existing) {
             res.status(404).json({ success: false, msg: "User not found" });
@@ -204,22 +204,33 @@ export async function updateUserPreferences(req: AuthRequest, res: Response): Pr
         }
 
         if (body.quietHours && typeof body.quietHours === "object") {
-            const qh = { ...(currentPrefs.quietHours || {}) };
-            if (typeof body.quietHours.enabled === "boolean") qh.enabled = body.quietHours.enabled;
-            if (typeof body.quietHours.startHour === "number" && body.quietHours.startHour >= 0 && body.quietHours.startHour <= 23) {
+            const qh: Record<string, any> = {};
+            if (typeof body.quietHours.enabled === "boolean") {
+                qh.enabled = body.quietHours.enabled;
+                setDoc["appPreferences.quietHours.enabled"] = body.quietHours.enabled;
+            }
+            if (typeof body.quietHours.startHour === "number" && Number.isInteger(body.quietHours.startHour) && body.quietHours.startHour >= 0 && body.quietHours.startHour <= 23) {
                 qh.startHour = body.quietHours.startHour;
+                setDoc["appPreferences.quietHours.startHour"] = body.quietHours.startHour;
             }
-            if (typeof body.quietHours.endHour === "number" && body.quietHours.endHour >= 0 && body.quietHours.endHour <= 23) {
+            if (typeof body.quietHours.endHour === "number" && Number.isInteger(body.quietHours.endHour) && body.quietHours.endHour >= 0 && body.quietHours.endHour <= 23) {
                 qh.endHour = body.quietHours.endHour;
+                setDoc["appPreferences.quietHours.endHour"] = body.quietHours.endHour;
             }
-            currentPrefs.quietHours = qh;
+            if (Object.keys(qh).length > 0) {
+                currentPrefs.quietHours = { ...(currentPrefs.quietHours || {}), ...qh };
+            }
         }
 
-        if (Array.isArray(body.favoriteReactions) && body.favoriteReactions.length === 6) {
-            currentPrefs.favoriteReactions = body.favoriteReactions
-                .map((x: unknown) => String(x || "").slice(0, 12))
+        if (Array.isArray(body.favoriteReactions)) {
+            const cleanedReacts = body.favoriteReactions
+                .map((x: unknown) => String(x || "").trim().slice(0, 12))
                 .filter(Boolean)
                 .slice(0, 6);
+            if (cleanedReacts.length === 6) {
+                currentPrefs.favoriteReactions = cleanedReacts;
+                setDoc["appPreferences.favoriteReactions"] = cleanedReacts;
+            }
         }
 
         if (body.privacy && typeof body.privacy === "object") {
@@ -263,24 +274,78 @@ export async function updateUserPreferences(req: AuthRequest, res: Response): Pr
             currentPrefs.storagePrefs = { ...(currentPrefs.storagePrefs || {}), ...sp };
         }
 
-        const clientUpdatedAt = typeof body.updatedAt === "number" && Number.isFinite(body.updatedAt)
-            ? body.updatedAt
-            : Date.now();
-        currentPrefs.updatedAt = Math.max(clientUpdatedAt, typeof currentPrefs.updatedAt === "number" ? currentPrefs.updatedAt : 0);
+        const now = Date.now();
+        const clientUpdatedAt =
+            typeof body.updatedAt === "number" && Number.isFinite(body.updatedAt) && body.updatedAt <= now + 60_000
+                ? Math.max(0, body.updatedAt)
+                : now;
+        currentPrefs.updatedAt = Math.max(
+            clientUpdatedAt,
+            Math.min(now, typeof currentPrefs.updatedAt === "number" ? currentPrefs.updatedAt : 0)
+        );
 
-        setDoc.appPreferences = currentPrefs;
+        // Build dot-path updates to avoid clobbering concurrent preference writes
+        const atomicSet: Record<string, any> = {};
+        for (const [k, v] of Object.entries(setDoc)) {
+            atomicSet[k] = v;
+        }
+        if (typeof body.notificationsEnabled === "boolean") atomicSet["appPreferences.notificationsEnabled"] = body.notificationsEnabled;
+        if (typeof body.soundEnabled === "boolean") atomicSet["appPreferences.soundEnabled"] = body.soundEnabled;
+        if (typeof body.appLockEnabled === "boolean") atomicSet["appPreferences.appLockEnabled"] = body.appLockEnabled;
+        if (isValidCallRingtone(body.callRingtone)) atomicSet["appPreferences.callRingtone"] = body.callRingtone;
+        if (ALLOWED_HAPTICS.has(body.hapticStrength)) atomicSet["appPreferences.hapticStrength"] = body.hapticStrength;
+        if (body.appearance && typeof body.appearance === "object") {
+            if (ALLOWED_BUBBLE_STYLES.has(body.appearance.bubbleStyle)) atomicSet["appPreferences.appearance.bubbleStyle"] = body.appearance.bubbleStyle;
+            if (ALLOWED_FONT_SCALES.has(body.appearance.fontScale)) atomicSet["appPreferences.appearance.fontScale"] = body.appearance.fontScale;
+            if (typeof body.appearance.accentColor === "string" && /^#[0-9a-f]{3,8}$/i.test(body.appearance.accentColor)) {
+                atomicSet["appPreferences.appearance.accentColor"] = body.appearance.accentColor;
+            }
+        }
+        if (body.privacyShield && typeof body.privacyShield === "object") {
+            if (typeof body.privacyShield.hideNotificationPreview === "boolean") {
+                atomicSet["appPreferences.privacyShield.hideNotificationPreview"] = body.privacyShield.hideNotificationPreview;
+            }
+            if ([0, 60000, 300000].includes(body.privacyShield.autoLockDelayMs)) {
+                atomicSet["appPreferences.privacyShield.autoLockDelayMs"] = body.privacyShield.autoLockDelayMs;
+            }
+        }
+        if (body.privacy && typeof body.privacy === "object") {
+            if (ALLOWED_LAST_SEEN.has(body.privacy.lastSeen)) atomicSet["appPreferences.privacy.lastSeen"] = body.privacy.lastSeen;
+            if (typeof body.privacy.readReceipts === "boolean") atomicSet["appPreferences.privacy.readReceipts"] = body.privacy.readReceipts;
+            if (typeof body.privacy.typingIndicators === "boolean") atomicSet["appPreferences.privacy.typingIndicators"] = body.privacy.typingIndicators;
+            if (ALLOWED_STORY_PRIVACY.has(body.privacy.storyPrivacy)) atomicSet["appPreferences.privacy.storyPrivacy"] = body.privacy.storyPrivacy;
+            if (Array.isArray(body.privacy.storyHiddenFrom)) {
+                atomicSet["appPreferences.privacy.storyHiddenFrom"] = body.privacy.storyHiddenFrom
+                    .filter((id: unknown) => typeof id === "string" && /^[a-fA-F0-9]{24}$/.test(id))
+                    .slice(0, 500);
+            }
+        }
+        if (body.storagePrefs && typeof body.storagePrefs === "object") {
+            for (const key of [
+                "mobilePhotos", "mobileAudio", "mobileDocs",
+                "wifiPhotos", "wifiAudio", "wifiDocs", "lowDataCalls",
+            ]) {
+                if (typeof body.storagePrefs[key] === "boolean") {
+                    atomicSet[`appPreferences.storagePrefs.${key}`] = body.storagePrefs[key];
+                }
+            }
+        }
+        atomicSet["appPreferences.updatedAt"] = currentPrefs.updatedAt;
 
         const updated = await User.findByIdAndUpdate(
             userId,
-            { $set: setDoc },
+            { $set: atomicSet },
             { new: true, runValidators: true }
         )
-            .select("notificationsEnabled callRingtone theme privacy appPreferences")
+            .select("notificationsEnabled callRingtone theme privacy appPreferences isModerator")
             .lean();
 
         res.json({
             success: true,
-            data: sanitizePreferencesPayload(updated),
+            data: {
+                ...sanitizePreferencesPayload(updated),
+                isModerator: Boolean((updated as any)?.isModerator),
+            },
         });
     } catch (error) {
         console.error("updateUserPreferences error:", error);

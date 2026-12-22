@@ -7,8 +7,12 @@ const MAX_DEPTH = 12;
  * Recursively detects MongoDB operator keys (`$...`) and prototype-pollution keys.
  */
 export function hasDangerousKeys(value: unknown, depth = 0): boolean {
-    if (depth > MAX_DEPTH || value === null || typeof value !== "object") {
+    if (value === null || typeof value !== "object") {
         return false;
+    }
+    if (depth > MAX_DEPTH) {
+        // Fail closed on overly deep payloads to prevent nested operator bypass
+        return true;
     }
     if (Array.isArray(value)) {
         return value.some((item) => hasDangerousKeys(item, depth + 1));

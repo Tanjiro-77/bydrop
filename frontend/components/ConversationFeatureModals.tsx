@@ -1403,7 +1403,7 @@ export const DoodlePadModal = ({
     const [strokes, setStrokes] = useState<BubblyDoodleStroke[]>([]);
     const [activePath, setActivePath] = useState<string>("");
     const [inkColor, setInkColor] = useState<string>(DOODLE_COLORS[0]);
-    const [strokeWidth, setStrokeWidth] = useState<number>(4);
+    const [strokeWidth, setStrokeWidth] = useState<number>(4.5);
     const [darkBg, setDarkBg] = useState<boolean>(false);
     const [caption, setCaption] = useState<string>("");
     const [canvasLayout, setCanvasLayout] = useState({ width: 260, height: 170 });
@@ -1562,8 +1562,10 @@ export const DoodlePadModal = ({
                                         <TouchableOpacity
                                             onPress={() => {
                                                 hapticTap("light");
-                                                setDarkBg((p) => !p);
-                                                if (!darkBg && inkColor === "#1c1917") setInkColor("#ffffff");
+                                                const nextDark = !darkBg;
+                                                setDarkBg(nextDark);
+                                                if (nextDark && inkColor === "#1c1917") setInkColor("#ffffff");
+                                                else if (!nextDark && inkColor === "#ffffff") setInkColor("#1c1917");
                                             }}
                                             style={modalStyles.closeBtn}
                                         >

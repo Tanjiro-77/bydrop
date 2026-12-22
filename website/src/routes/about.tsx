@@ -75,8 +75,8 @@ export function AboutPage() {
     },
     {
       chapter: "04",
-      title: "v5.0.0: Voice Transcription, Durable Sync & Obsidian Craft",
-      text: "Bydrop v5.0 brings real Gemini/Whisper voice-note transcription, full device + cloud settings synchronization, rebuilt two-phase Agora calling with ringback audio & reconnect grace, redesigned Obsidian splash and interactive How-to-Use studio, and app-wide crash hardening.",
+      title: "v5.0.1: Voice Transcription, Durable Sync & Obsidian Craft",
+      text: "Bydrop v5.0.1 brings real Gemini/Whisper voice-note transcription, full device + cloud settings synchronization, rebuilt two-phase Agora calling with ringback audio & reconnect grace, redesigned Obsidian splash and interactive How-to-Use studio, and app-wide crash hardening.",
       emoji: "🚀",
       tag: "Core Release",
     },
@@ -213,7 +213,7 @@ export function AboutPage() {
               <Sparkles className="h-3.5 w-3.5 text-primary" /> Progression
             </span>
             <h2 className="font-display text-3xl font-extrabold sm:text-5xl">
-              From First Socket to v5.0.0 Release.
+              From First Socket to v5.0.1 Release.
             </h2>
           </div>
 
@@ -264,7 +264,7 @@ export function AboutPage() {
             </div>
 
             {/* Feedback Categories */}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 mb-6" data-reveal data-reveal-stagger="0.1" className="reveal">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 mb-6 reveal" data-reveal data-reveal-stagger="0.1">
               {feedbackTypes.map((t, idx) => (
                 <button
                   key={t.label}

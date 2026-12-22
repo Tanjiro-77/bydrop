@@ -2,7 +2,7 @@ import Message from "../modals/Message";
 import Conversation from "../modals/Conversation";
 import User from "../modals/User";
 import { isValidObjectId } from "mongoose";
-import { getIO } from "../socket/io";
+import { getIO, userRoom } from "../socket/io";
 import { assertRateLimit } from "../utils/rateLimit";
 import { canSendInGroup, filterBlockedDirect, getMembership } from "../utils/permissions";
 import { formatMessagePayload, inferMessageType, validateAttachment } from "../utils/messageFormat";
@@ -113,7 +113,10 @@ export async function createAndBroadcastMessage(input: SendMessageInput) {
     }
 
     if (!systemEvent && !input.skipPermissionCheck) {
-        if (input.type === "system" || input.type === "call" || input.type === "poll") {
+        const ALLOWED_CLIENT_TYPES = new Set([
+            "text", "image", "video", "voice", "file", "location", "gif", "announcement", "checklist",
+        ]);
+        if (input.type && !ALLOWED_CLIENT_TYPES.has(input.type)) {
             throw new Error("Invalid message type");
         }
         if (await filterBlockedDirect(conversation, senderId)) {
@@ -128,8 +131,8 @@ export async function createAndBroadcastMessage(input: SendMessageInput) {
     if (voiceUrl && typeof voiceUrl === "string" && !isAllowedHttpsUrl(voiceUrl)) {
         throw new Error("Invalid voice URL (HTTPS required)");
     }
-    if (attachement && !attachmentMeta && typeof attachement === "string" && !isAllowedHttpsUrl(attachement)) {
-        throw new Error("Invalid attachment URL (HTTPS required)");
+    if (attachement && typeof attachement === "string") {
+        validateAttachment({ url: attachement });
     }
     if (typeof voiceDuration === "number" && (!Number.isFinite(voiceDuration) || voiceDuration < 0)) {
         throw new Error("Invalid voice duration");
@@ -160,6 +163,9 @@ export async function createAndBroadcastMessage(input: SendMessageInput) {
         if (!gifUrl || !isAllowedGiphyUrl(gifUrl)) {
             throw new Error("Non-encrypted GIF URLs must use HTTPS *.giphy.com");
         }
+        if (attachmentMeta?.url && !isAllowedGiphyUrl(String(attachmentMeta.url))) {
+            throw new Error("Non-encrypted GIF URLs must use HTTPS *.giphy.com");
+        }
     }
 
     if (typeof content === "string" && content.length > 5000) {
@@ -168,6 +174,15 @@ export async function createAndBroadcastMessage(input: SendMessageInput) {
 
     if (type === "text" && !isEncrypted && !content.trim() && !attachement && !voiceUrl && !systemEvent && !callMeta) {
         throw new Error("Message cannot be empty");
+    }
+    if (!isEncrypted && (type === "image" || type === "video" || type === "file" || type === "gif") && !attachement && !attachmentMeta?.url) {
+        throw new Error("Media message requires an attachment URL");
+    }
+    if (!isEncrypted && type === "voice" && !voiceUrl && !attachement && !attachmentMeta?.url) {
+        throw new Error("Voice message requires an audio URL");
+    }
+    if (!isEncrypted && type === "location" && (!location || typeof location.latitude !== "number" || typeof location.longitude !== "number")) {
+        throw new Error("Location message requires valid coordinates");
     }
     if (type === "announcement") {
         const isAdmin = conversation.admins?.some((p: any) => p.toString() === senderId.toString())
@@ -186,10 +201,10 @@ export async function createAndBroadcastMessage(input: SendMessageInput) {
                 .filter((it) => typeof it?.text === "string" && it.text.trim())
                 .slice(0, 20)
                 .map((it, idx) => ({
-                    id: String(it.id || `${Date.now()}_${idx}`),
+                    id: String(it.id || `${Date.now()}_${idx}`).slice(0, 64),
                     text: it.text.trim().slice(0, 200),
                     completed: Boolean(it.completed),
-                    completedBy: typeof it.completedBy === "string" ? it.completedBy : "",
+                    completedBy: typeof it.completedBy === "string" ? it.completedBy.slice(0, 64) : "",
                 })),
         }
         : undefined;
@@ -243,21 +258,25 @@ export async function createAndBroadcastMessage(input: SendMessageInput) {
     } else {
         await Conversation.updateOne(
             { _id: conversationId },
-            { $set: { lastMessage: message._id, deletedFor: [], updatedAt: new Date() } }
+            { $set: { lastMessage: message._id, updatedAt: new Date() } }
         );
     }
 
     const payload = formatMessagePayload(message, { sender, replyTo: replyToData });
 
-    const io = getIO();
-    io.to(conversationId).emit("newMessage", {
-        success: true,
-        conversationType: conversation.type,
-        conversationName: conversation.name || null,
-        data: payload,
-    });
+    try {
+        const io = getIO();
+        io.to(conversationId).emit("newMessage", {
+            success: true,
+            conversationType: conversation.type,
+            conversationName: conversation.name || null,
+            data: payload,
+        });
 
-    emitUnreadCountUpdates(io, conversationId, updatedConv);
+        emitUnreadCountUpdates(io, conversationId, updatedConv);
+    } catch {
+        // Socket IO may not be initialized in isolated workers/tests
+    }
 
     sendMessagePushNotifications({
         conversation: updatedConv as any,
@@ -296,15 +315,15 @@ export async function bumpConversationForMessage(
             },
             { arrayFilters: [{ "elem.userId": { $in: otherParticipantIds } }] }
         );
+        for (const pid of otherParticipantIds) {
+            // Atomically insert missing unreadCounts entry only if absent (prevents duplicate entries under concurrency)
+            await Conversation.updateOne(
+                { _id: conversationId, "unreadCounts.userId": { $ne: pid } },
+                { $push: { unreadCounts: { userId: pid, count: 1 } } }
+            );
+        }
         const refreshed = await Conversation.findById(conversationId);
         if (refreshed) {
-            const missingIds = otherParticipantIds.filter(
-                (pid: string) => !refreshed.unreadCounts.some((u: any) => u.userId.toString() === pid)
-            );
-            if (missingIds.length > 0) {
-                missingIds.forEach((pid: string) => refreshed.unreadCounts.push({ userId: pid as any, count: 1 }));
-                await refreshed.save();
-            }
             updatedConv = refreshed;
         }
     } else {
@@ -322,20 +341,15 @@ export async function bumpConversationForMessage(
  */
 export function emitUnreadCountUpdates(io: ReturnType<typeof getIO>, conversationId: string, conversation: any) {
     const participantIds = (conversation.participants || []).map((p: any) => p.toString());
-    const allSockets = Array.from(io.sockets.sockets.values()).filter(
-        (s) => participantIds.includes(s.data.userId?.toString())
-    );
-
-    allSockets.forEach((participantSocket) => {
-        const participantId = participantSocket.data.userId?.toString();
+    for (const participantId of participantIds) {
         const unreadEntry = (conversation.unreadCounts || []).find(
             (u: any) => u.userId.toString() === participantId
         );
-        participantSocket.emit("unreadCountUpdate", {
+        io.to(userRoom(participantId)).emit("unreadCountUpdate", {
             conversationId,
             unreadCount: unreadEntry?.count || 0,
         });
-    });
+    }
 }
 
 export async function createSystemMessage(

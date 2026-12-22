@@ -4,16 +4,41 @@ import { getIO, userRoom } from "../socket/io";
 
 let started = false;
 let isRunning = false;
+let intervalHandle: NodeJS.Timeout | null = null;
+const MAX_RETRY_COUNT = 3;
+
+export function stopScheduledMessageWorker() {
+    if (intervalHandle) {
+        clearInterval(intervalHandle);
+        intervalHandle = null;
+    }
+    started = false;
+}
 
 export function startScheduledMessageWorker() {
     if (started) return;
     started = true;
 
-    const reclaimStale = () =>
-        ScheduledMessage.updateMany(
-            { status: "processing", updatedAt: { $lte: new Date(Date.now() - 5 * 60 * 1000) } },
-            { $set: { status: "pending" } }
-        ).catch((err) => console.error("Error reclaiming stale scheduled messages:", err));
+    const reclaimStale = async () => {
+        try {
+            const cutoff = new Date(Date.now() - 5 * 60 * 1000);
+            // Fail items that already exceeded max retries or already got a sentMessageId (prevents duplicate sends)
+            await ScheduledMessage.updateMany(
+                { status: "processing", updatedAt: { $lte: cutoff }, sentMessageId: { $exists: true, $ne: null } },
+                { $set: { status: "sent" } }
+            );
+            await ScheduledMessage.updateMany(
+                { status: "processing", updatedAt: { $lte: cutoff }, retryCount: { $gte: MAX_RETRY_COUNT } },
+                { $set: { status: "failed", error: "Exceeded maximum delivery retries" } }
+            );
+            await ScheduledMessage.updateMany(
+                { status: "processing", updatedAt: { $lte: cutoff } },
+                { $set: { status: "pending" }, $inc: { retryCount: 1 } }
+            );
+        } catch (err) {
+            console.error("Error reclaiming stale scheduled messages:", err);
+        }
+    };
 
     const tick = async () => {
         if (isRunning) return;
@@ -23,13 +48,15 @@ export function startScheduledMessageWorker() {
             const due = await ScheduledMessage.find({
                 status: "pending",
                 sendAt: { $lte: new Date() },
-            }).limit(25);
+            })
+                .sort({ sendAt: 1 })
+                .limit(25);
 
             for (const item of due) {
                 // Atomically claim the message to prevent duplicate processing
                 const lockedItem = await ScheduledMessage.findOneAndUpdate(
                     { _id: item._id, status: "pending" },
-                    { $set: { status: "processing" } },
+                    { $set: { status: "processing" }, $inc: { retryCount: 1 } },
                     { new: true }
                 );
 
@@ -48,6 +75,7 @@ export function startScheduledMessageWorker() {
                         voiceUrl: lockedItem.voiceUrl,
                         voiceDuration: lockedItem.voiceDuration ?? undefined,
                         isEncrypted: lockedItem.isEncrypted,
+                        skipRateLimit: true,
                         e2ee:
                             lockedItem.isEncrypted && lockedItem.e2ee?.iv && lockedItem.e2ee?.ciphertext
                                 ? {
@@ -67,9 +95,9 @@ export function startScheduledMessageWorker() {
                 }
 
                 try {
-                    lockedItem.status = "sent";
-                    lockedItem.sentMessageId = payload.id;
-                    await lockedItem.save();
+                    await ScheduledMessage.findByIdAndUpdate(lockedItem._id, {
+                        $set: { status: "sent", sentMessageId: payload.id },
+                    });
                     try {
                         getIO().to(userRoom(lockedItem.senderId.toString())).emit("scheduledMessageSent", {
                             id: lockedItem._id.toString(),
@@ -91,5 +119,5 @@ export function startScheduledMessageWorker() {
     };
 
     tick();
-    setInterval(tick, 15_000);
+    intervalHandle = setInterval(tick, 15_000);
 }

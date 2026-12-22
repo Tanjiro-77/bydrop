@@ -29,7 +29,7 @@ const groupColors: Record<string, string> = {
   "Groups & Collaboration": "blue",
   "Media, Audio & Storage": "teal",
   "Design & Mobile Experience": "yellow",
-  "v5.0.0 AI Transcription, Durable Sync & Calling": "orange",
+  "v5.0.1 AI Transcription, Durable Sync & Calling": "orange",
   "Productivity, Focus & Analytics": "sky",
   "Organization, Status & Personalization": "rose",
 };
@@ -41,7 +41,7 @@ export const Route = createFileRoute("/features")({
       {
         name: "description",
         content:
-          "Explore all features built into Bydrop v5.0.0: AI voice-note transcription, durable cloud settings sync, two-phase Agora calling with dial ringback audio, Obsidian onboarding, custom call ringtones, Shared Checklists, Reminders, Focus Mode, and Story Studio.",
+          "Explore all features built into Bydrop v5.0.1: AI voice-note transcription, durable cloud settings sync, two-phase Agora calling with dial ringback audio, Obsidian onboarding, custom call ringtones, Shared Checklists, Reminders, Focus Mode, and Story Studio.",
       },
       { property: "og:title", content: `Features Catalog — Bydrop ${APP_VERSION}` },
       {
@@ -195,8 +195,8 @@ export function FeaturesPage() {
               <div className="rounded-2xl bg-surface p-3 border border-border/60 text-xs">
                 <p className="font-semibold text-foreground">
                   {translated
-                    ? "¡Hola! ¿Probaste la transcripción de voz en Bydrop v5.0.0?"
-                    : "Hello! Have you tried voice transcription in Bydrop v5.0.0?"}
+                    ? "¡Hola! ¿Probaste la transcripción de voz en Bydrop v5.0.1?"
+                    : "Hello! Have you tried voice transcription in Bydrop v5.0.1?"}
                 </p>
                 <p className="mt-1 text-[10px] text-muted-foreground">Tap switch above to test</p>
               </div>
@@ -342,7 +342,7 @@ export function FeaturesPage() {
                         rose: "bg-rose-500/15 border-rose-500/25 text-rose-500",
                         primary: "bg-primary/15 border-primary/25 text-primary",
                       };
-                      const iconClass = colorMap[color] || colorMap.primary;
+                      const iconClass = colorMap[color] || colorMap["primary"];
                       return (
                         <div
                           key={title}

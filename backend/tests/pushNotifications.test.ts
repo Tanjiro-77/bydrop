@@ -67,7 +67,8 @@ describe("Push Notification Service & Controller", () => {
             );
             assert.equal(statusCode, 200);
             assert.equal(responseJson.success, true);
-            assert.deepEqual(capturedUpdate, { $addToSet: { pushTokens: "ExponentPushToken[valid123]" } });
+            assert.ok(Array.isArray(capturedUpdate));
+            assert.equal(capturedUpdate[0].$set.pushTokens.$slice[1], -10);
         } finally {
             (User as any).findByIdAndUpdate = originalUpdate;
         }

@@ -1,12 +1,14 @@
 import { v2 as cloudinary } from "cloudinary";
 import { isAllowedCloudinaryUrl } from "../utils/sanitize";
 
-cloudinary.config({
-    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-    api_key: process.env.CLOUDINARY_API_KEY,
-    api_secret: process.env.CLOUDINARY_API_SECRET,
-    secure: true,
-});
+function ensureCloudinaryConfigured() {
+    cloudinary.config({
+        cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+        api_key: process.env.CLOUDINARY_API_KEY,
+        api_secret: process.env.CLOUDINARY_API_SECRET,
+        secure: true,
+    });
+}
 
 const ALLOWED_IMAGE_DATA_URI_RE = /^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i;
 export const MAX_CLOUDINARY_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -61,15 +63,16 @@ export async function uploadImageToCloudinary(imageUri: string, folder: string =
         return imageUri.trim();
     }
 
-    validateBase64ImageUpload(imageUri);
+    const trimmedUri = typeof imageUri === "string" ? imageUri.trim() : "";
+    validateBase64ImageUpload(trimmedUri);
 
     try {
         if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET) {
-            console.warn("Cloudinary is not fully configured in environment variables.");
-            return "";
+            throw new Error("Cloudinary is not configured on the server");
         }
+        ensureCloudinaryConfigured();
 
-        const uploadResponse = await cloudinary.uploader.upload(imageUri, {
+        const uploadResponse = await cloudinary.uploader.upload(trimmedUri, {
             folder,
             resource_type: "image",
             allowed_formats: ["jpg", "jpeg", "png", "webp", "gif"],

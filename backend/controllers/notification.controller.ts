@@ -25,17 +25,27 @@ export const registerPushToken = async (req: AuthRequest, res: Response): Promis
 
         const trimmedToken = pushToken.trim();
 
-        // Remove this device token from any previous user on the same device
+        // Remove this device token from any previous user on the same device (fail closed so notifications never leak)
         if (isValidObjectId(userId)) {
             await User.updateMany(
                 { _id: { $ne: userId }, pushTokens: trimmedToken },
                 { $pull: { pushTokens: trimmedToken } }
-            ).catch(() => {});
+            );
         }
 
-        await User.findByIdAndUpdate(userId, {
-            $addToSet: { pushTokens: trimmedToken },
-        });
+        // Keep at most 10 push tokens per user
+        await User.findByIdAndUpdate(userId, [
+            {
+                $set: {
+                    pushTokens: {
+                        $slice: [
+                            { $setUnion: [{ $ifNull: ["$pushTokens", []] }, [trimmedToken]] },
+                            -10,
+                        ],
+                    },
+                },
+            },
+        ]);
 
         res.json({ success: true, msg: "Push token registered" });
     } catch (error) {

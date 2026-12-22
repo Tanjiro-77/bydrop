@@ -72,7 +72,8 @@ export const InteractiveDropOrb = ({ orb, onPop }: InteractiveDropOrbProps) => {
       cancelAnimation(pulse);
       cancelAnimation(pressScale);
     };
-  }, [drift, orb.id, pressScale, pulse]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drift, orb.id, pulse]);
 
   const containerStyle = useAnimatedStyle(() => {
     const dir = orb.id % 2 === 0 ? 1 : -1;
@@ -84,7 +85,8 @@ export const InteractiveDropOrb = ({ orb, onPop }: InteractiveDropOrbProps) => {
       ],
       opacity: interpolate(appear.value, [0, 0.3, 1], [0, 0.9, 1]),
     };
-  }, [appear, drift, orb.id, pressScale, pulse]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appear, drift, orb.id, pulse]);
 
   const haloStyle = useAnimatedStyle(() => ({
     transform: [{ scale: interpolate(pulse.value, [0, 1], [1, 1.28]) }],

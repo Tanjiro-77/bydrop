@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Alert, Platform } from "react-native";
 import { BubblyAlert } from "../components/BubblyAlert";
 import * as WebBrowser from "expo-web-browser";
@@ -11,9 +11,32 @@ import {
     GOOGLE_IOS_CLIENT_ID,
 } from "../constants";
 
-WebBrowser.maybeCompleteAuthSession();
+/**
+ * Flip to `false` once Google OAuth client IDs are configured for all target
+ * platforms and verified in production builds.
+ */
+export const GOOGLE_AUTH_IN_DEVELOPMENT = true;
 
-export const useGoogleAuth = () => {
+if (!GOOGLE_AUTH_IN_DEVELOPMENT) {
+    WebBrowser.maybeCompleteAuthSession();
+}
+
+const useGoogleAuthInDevelopment = () => {
+    const triggerGoogleSignIn = useCallback(async () => {
+        BubblyAlert.alert(
+            "In Development",
+            "Google Sign-In is currently in development and not ready yet. Please continue with your phone number or email."
+        );
+    }, []);
+
+    return {
+        triggerGoogleSignIn,
+        isLoading: false,
+        isInDevelopment: true,
+    };
+};
+
+const useGoogleAuthLive = () => {
     const { signInWithGoogle } = useAuth();
     const [isLoading, setIsLoading] = useState(false);
     const exchangeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -48,6 +71,24 @@ export const useGoogleAuth = () => {
         return () => clearExchangeTimeout();
     }, []);
 
+    const handleAuthSuccess = useCallback(async (idToken?: string, accessToken?: string) => {
+        setIsLoading(true);
+        try {
+            if (idToken) {
+                await signInWithGoogle({ idToken });
+            } else if (accessToken) {
+                await signInWithGoogle({ accessToken } as any);
+            } else {
+                throw new Error("No Google token received");
+            }
+        } catch (error: any) {
+            console.error("handleAuthSuccess error:", error);
+            BubblyAlert.alert("Google Login Failed", error.message || "Failed to authenticate with Google.");
+        } finally {
+            setIsLoading(false);
+        }
+    }, [signInWithGoogle]);
+
     useEffect(() => {
         if (response?.type === "success") {
             clearExchangeTimeout();
@@ -64,25 +105,7 @@ export const useGoogleAuth = () => {
             clearExchangeTimeout();
             setIsLoading(false);
         }
-    }, [response]);
-
-    const handleAuthSuccess = async (idToken?: string, accessToken?: string) => {
-        setIsLoading(true);
-        try {
-            if (idToken) {
-                await signInWithGoogle({ idToken });
-            } else if (accessToken) {
-                await signInWithGoogle({ accessToken } as any);
-            } else {
-                throw new Error("No Google token received");
-            }
-        } catch (error: any) {
-            console.error("handleAuthSuccess error:", error);
-            BubblyAlert.alert("Google Login Failed", error.message || "Failed to authenticate with Google.");
-        } finally {
-            setIsLoading(false);
-        }
-    };
+    }, [response, handleAuthSuccess]);
 
     const triggerGoogleSignIn = async () => {
         // If Google Client ID is not configured for the active platform,
@@ -170,15 +193,11 @@ export const useGoogleAuth = () => {
                 clearExchangeTimeout();
                 // Safety fallback if expo-auth-session code-to-token exchange rejects without updating response
                 exchangeTimeoutRef.current = setTimeout(() => {
-                    setIsLoading((loading) => {
-                        if (loading) {
-                            BubblyAlert.alert(
-                                "Google Sign-In Failed",
-                                "Google token exchange timed out. Check your Google OAuth Client ID and redirect URI configuration."
-                            );
-                        }
-                        return false;
-                    });
+                    setIsLoading(false);
+                    BubblyAlert.alert(
+                        "Google Sign-In Failed",
+                        "Google token exchange timed out. Check your Google OAuth Client ID and redirect URI configuration."
+                    );
                 }, 15000);
             }
         } catch (error: any) {
@@ -192,5 +211,10 @@ export const useGoogleAuth = () => {
     return {
         triggerGoogleSignIn,
         isLoading,
+        isInDevelopment: false,
     };
 };
+
+export const useGoogleAuth = GOOGLE_AUTH_IN_DEVELOPMENT
+    ? useGoogleAuthInDevelopment
+    : useGoogleAuthLive;

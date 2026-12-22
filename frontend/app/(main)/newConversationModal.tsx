@@ -746,7 +746,17 @@ const NewConversationModal = () => {
                                     </Typo>
                                 </View>
                             ) : (
-                                matchedPhoneContacts.map((user: MatchedContactItem, index: number) => {
+                                matchedPhoneContacts
+                                    .filter((u: MatchedContactItem) => {
+                                        const q = searchQuery.trim().toLowerCase();
+                                        if (!q) return true;
+                                        return (
+                                            (u.name || "").toLowerCase().includes(q) ||
+                                            (u.phoneNumber || "").toLowerCase().includes(q) ||
+                                            (u.email || "").toLowerCase().includes(q)
+                                        );
+                                    })
+                                    .map((user: MatchedContactItem, index: number, arr: MatchedContactItem[]) => {
                                     const isSelected = selectedParticipants.includes(user.id);
                                     return (
                                         <View key={user.id || index}>
@@ -766,7 +776,7 @@ const NewConversationModal = () => {
                                                 </View>
                                                 {isGroupMode ? (
                                                     <View style={[styles.checkCircle, isSelected && styles.checkCircleActive]}>
-                                                        {isSelected && <Icons.Check size={12} color={colors.white} weight="bold" />}
+                                                        {isSelected && <Icons.Check size={12} color={colors.neutral900} weight="bold" />}
                                                     </View>
                                                 ) : (
                                                     <View style={styles.directArrowWrap}>
@@ -774,7 +784,7 @@ const NewConversationModal = () => {
                                                     </View>
                                                 )}
                                             </TouchableOpacity>
-                                            {index < matchedPhoneContacts.length - 1 && <View style={styles.divider} />}
+                                            {index < arr.length - 1 && <View style={styles.divider} />}
                                         </View>
                                     );
                                 })

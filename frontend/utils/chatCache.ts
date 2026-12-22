@@ -176,6 +176,7 @@ export function clearMemoryChatCache(): void {
     memStories.clear();
     memMessages.clear();
     memContacts.clear();
+    activeStorySessionGroups = null;
 }
 
 // ── Fast Native Date Formatters (avoid Moment allocations in hot list renders) ─

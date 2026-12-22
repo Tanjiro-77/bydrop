@@ -82,7 +82,7 @@ const LegalDocumentView: React.FC<LegalDocumentViewProps> = ({
 }) => {
     const router = useRouter();
     const insets = useSafeAreaInsets();
-    const appVersion = Constants.expoConfig?.version ?? "4.2.1";
+    const appVersion = Constants.expoConfig?.version ?? "5.0.1";
 
     const handleBack = () => {
         if (router.canGoBack()) {

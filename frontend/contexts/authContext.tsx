@@ -9,13 +9,18 @@ import { connectSocket, disconnectSocket, updateSocketAuth } from "../socket/soc
 import { markOnboardingCompleted } from "../hooks/useOnboarding";
 import { clearMemoryChatCache } from "../utils/chatCache";
 import { clearFeatureMemoryCache } from "../utils/featureStorage";
-import { bootstrapAndSyncPreferences } from "../services/preferencesService";
+import {
+    bootstrapAndSyncPreferences,
+    clearPreferencesSession,
+} from "../services/preferencesService";
+import { clearAllRemindersOnSignOut } from "../services/reminderService";
 import {
     registerForPushNotificationsAsync,
     unregisterPushTokenAsync,
 } from "../services/notificationService";
 import {
     checkServerBackupAvailable,
+    clearE2EESessionCaches,
     hasLocalIdentityKey,
     publishMyPublicKey,
 } from "../utils/e2ee";
@@ -89,7 +94,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
             if (storedToken) {
                 const decoded = jwtDecode<DecodedTokenProps>(storedToken);
-                if (decoded?.user?.id) {
+                const nowSec = Math.floor(Date.now() / 1000);
+                const isExpired = typeof decoded?.exp === "number" && decoded.exp <= nowSec;
+                if (decoded?.user?.id && !isExpired) {
                     setToken(storedToken);
                     setUser(decoded.user);
                     connectSocket().catch(() => {});
@@ -105,7 +112,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         } finally {
             setIsLoading(false);
         }
-    }, []);
+    }, [hydrateE2EEKeysOrPromptRestore]);
 
     useEffect(() => {
         Promise.resolve().then(() => loadToken());
@@ -140,7 +147,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         registerForPushNotificationsAsync(authToken).catch(() => {});
         hydrateE2EEKeysOrPromptRestore(decoded.user.id, authToken).catch(() => {});
         return decoded.user;
-    }, []);
+    }, [hydrateE2EEKeysOrPromptRestore]);
 
     const routeAfterAuth = useCallback((_authUser: UserProps | null) => {
         try {
@@ -221,6 +228,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         setNeedsKeyBackupRestore(false);
         clearMemoryChatCache();
         clearFeatureMemoryCache();
+        clearE2EESessionCaches();
+        await clearPreferencesSession().catch(() => {});
+        await clearAllRemindersOnSignOut().catch(() => {});
         await unregisterPushTokenAsync(currentToken).catch(() => {});
         if (currentToken) {
             await fetch(`${API_URL}/auth/logout`, {
@@ -236,7 +246,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 k.startsWith('@bydrop_outbox_') ||
                 k.startsWith('@bydrop_scheduled_') ||
                 k.startsWith('@bydrop_synced_contacts_') ||
-                k.startsWith('@bydrop_cache_')
+                k.startsWith('@bydrop_cache_') ||
+                k.startsWith('@bydrop_voice_transcript_') ||
+                k === '@bydrop_incoming_ringtone_v1' ||
+                k === '@bydrop_settings_bundle_global_v1'
             );
             if (sessionKeys.length > 0) {
                 await AsyncStorage.multiRemove(sessionKeys);
@@ -255,7 +268,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const dismissKeyBackupRestore = useCallback(async (startFresh: boolean = false) => {
         setNeedsKeyBackupRestore(false);
         if (startFresh && user?.id) {
-            await publishMyPublicKey(user.id, token).catch(() => {});
+            await publishMyPublicKey(user.id, token, { rotateIfConflict: true }).catch(() => {});
         }
     }, [user?.id, token]);
 

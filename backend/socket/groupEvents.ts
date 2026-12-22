@@ -52,11 +52,23 @@ export function registerGroupEvents(io: SocketIOServer, socket: Socket) {
                 conversation.description = data.description.slice(0, 500);
                 changes.push("description");
             }
-            if (typeof data.avatar === "string" && data.avatar.slice(0, 500) !== conversation.avatar) {
-                conversation.avatar = data.avatar.slice(0, 500);
-                changes.push("image");
+            if (typeof data.avatar === "string") {
+                const trimmedAv = data.avatar.trim().slice(0, 500);
+                if (trimmedAv && !/^https:\/\//i.test(trimmedAv)) {
+                    socket.emit("updateGroup", { success: false, msg: "Avatar URL must use HTTPS" });
+                    return;
+                }
+                if (trimmedAv !== conversation.avatar) {
+                    conversation.avatar = trimmedAv;
+                    changes.push("image");
+                }
             }
-            if (typeof data.wallpaper === "string") conversation.wallpaper = data.wallpaper;
+            if (typeof data.wallpaper === "string") {
+                const trimmedWp = data.wallpaper.trim().slice(0, 500);
+                if (!trimmedWp || /^https:\/\//i.test(trimmedWp) || /^#[0-9a-f]{3,8}$/i.test(trimmedWp) || /^preset:/i.test(trimmedWp)) {
+                    conversation.wallpaper = trimmedWp;
+                }
+            }
             if (typeof data.disappearingSeconds === "number" && Number.isFinite(data.disappearingSeconds) && isAdmin) {
                 conversation.disappearingSeconds = Math.max(0, data.disappearingSeconds);
             }
@@ -83,8 +95,9 @@ export function registerGroupEvents(io: SocketIOServer, socket: Socket) {
                 });
             }
 
+            const PARTICIPANT_FIELDS = "name avatar email isOnline lastSeen customStatus e2eePublicKey e2eeKeyVersion e2eeKeyFingerprint";
             const populated = await Conversation.findById(conversation._id)
-                .populate({ path: "participants", select: "name avatar email" })
+                .populate({ path: "participants", select: PARTICIPANT_FIELDS })
                 .populate({ path: "admins", select: "name avatar" })
                 .lean();
             emitGroupUpdate(io, populated);
@@ -112,10 +125,6 @@ export function registerGroupEvents(io: SocketIOServer, socket: Socket) {
                 socket.emit("addGroupMembers", { success: false, msg: "Cannot add more than 50 members at once" });
                 return;
             }
-            if (conversation.participants.length + ids.length > 500) {
-                socket.emit("addGroupMembers", { success: false, msg: "Group participant limit reached (max 500)" });
-                return;
-            }
             const existingSet = new Set(conversation.participants.map((p) => p.toString()));
             const unreadSet = new Set((conversation.unreadCounts || []).map((u) => u.userId.toString()));
             const candidateIds = Array.from(
@@ -125,6 +134,10 @@ export function registerGroupEvents(io: SocketIOServer, socket: Socket) {
                         .filter((id) => isValidObjectId(id) && !existingSet.has(id))
                 )
             );
+            if (conversation.participants.length + candidateIds.length > 500) {
+                socket.emit("addGroupMembers", { success: false, msg: "Group participant limit reached (max 500)" });
+                return;
+            }
 
             const foundUsers = candidateIds.length > 0
                 ? await User.find({ _id: { $in: candidateIds }, isDeleted: { $ne: true } }).select("_id name").lean()
@@ -157,8 +170,9 @@ export function registerGroupEvents(io: SocketIOServer, socket: Socket) {
                     })
                 );
             }
+            const PARTICIPANT_FIELDS = "name avatar email isOnline lastSeen customStatus e2eePublicKey e2eeKeyVersion e2eeKeyFingerprint";
             const populated = await Conversation.findById(conversation._id)
-                .populate({ path: "participants", select: "name avatar email" })
+                .populate({ path: "participants", select: PARTICIPANT_FIELDS })
                 .populate({ path: "admins", select: "name avatar" })
                 .lean();
             emitGroupUpdate(io, populated);
@@ -208,8 +222,9 @@ export function registerGroupEvents(io: SocketIOServer, socket: Socket) {
                 targetId: data.targetUserId,
                 content: `${socket.data.name} removed ${target?.name || "a member"}`,
             });
+            const PARTICIPANT_FIELDS = "name avatar email isOnline lastSeen customStatus e2eePublicKey e2eeKeyVersion e2eeKeyFingerprint";
             const populated = await Conversation.findById(conversation._id)
-                .populate({ path: "participants", select: "name avatar email" })
+                .populate({ path: "participants", select: PARTICIPANT_FIELDS })
                 .populate({ path: "admins", select: "name avatar" })
                 .lean();
             emitGroupUpdate(io, populated);
@@ -244,8 +259,9 @@ export function registerGroupEvents(io: SocketIOServer, socket: Socket) {
             });
             const leavingSockets = Array.from(io.sockets.sockets.values()).filter((s) => s.data.userId === userId);
             leavingSockets.forEach((s) => s.leave(data.conversationId));
+            const PARTICIPANT_FIELDS = "name avatar email isOnline lastSeen customStatus e2eePublicKey e2eeKeyVersion e2eeKeyFingerprint";
             const populated = await Conversation.findById(conversation._id)
-                .populate({ path: "participants", select: "name avatar email" })
+                .populate({ path: "participants", select: PARTICIPANT_FIELDS })
                 .populate({ path: "admins", select: "name avatar" })
                 .lean();
             emitGroupUpdate(io, populated);
@@ -293,8 +309,9 @@ export function registerGroupEvents(io: SocketIOServer, socket: Socket) {
                     content: `${target?.name || "A member"} is no longer an admin`,
                 });
             }
+            const PARTICIPANT_FIELDS = "name avatar email isOnline lastSeen customStatus e2eePublicKey e2eeKeyVersion e2eeKeyFingerprint";
             const populated = await Conversation.findById(conversation._id)
-                .populate({ path: "participants", select: "name avatar email" })
+                .populate({ path: "participants", select: PARTICIPANT_FIELDS })
                 .populate({ path: "admins", select: "name avatar" })
                 .lean();
             emitGroupUpdate(io, populated);
@@ -312,6 +329,10 @@ export function registerGroupEvents(io: SocketIOServer, socket: Socket) {
             const { conversation, isMember, isAdmin } = await getMembership(data?.conversationId, userId);
             if (!conversation || conversation.type !== "group" || !isMember) {
                 socket.emit("getGroupInvite", { success: false, msg: "Not a member of this group" });
+                return;
+            }
+            if (conversation.permissions?.addMembers === "admins" && !isAdmin) {
+                socket.emit("getGroupInvite", { success: false, msg: "Only admins can view this group's invite link" });
                 return;
             }
             if (!conversation.inviteCode) {
@@ -371,8 +392,17 @@ export function registerGroupEvents(io: SocketIOServer, socket: Socket) {
                 socket.emit("joinByInvite", { success: false, msg: "Unable to join this group" });
                 return;
             }
+            for (const adminId of (conversation.admins || [])) {
+                if (await areBlocked(userId, adminId.toString())) {
+                    socket.emit("joinByInvite", { success: false, msg: "Unable to join this group" });
+                    return;
+                }
+            }
             if (conversation.participants.some((p) => p.toString() === userId)) {
-                socket.emit("joinByInvite", { success: true, data: { conversationId: conversation._id, alreadyMember: true } });
+                socket.emit("joinByInvite", {
+                    success: true,
+                    data: { _id: conversation._id.toString(), conversationId: conversation._id.toString(), alreadyMember: true },
+                });
                 return;
             }
             if (conversation.participants.length >= 500) {
@@ -387,8 +417,9 @@ export function registerGroupEvents(io: SocketIOServer, socket: Socket) {
             await createSystemMessage(conversation._id.toString(), userId, "member_joined", {
                 content: `${socket.data.name} joined via invite`,
             });
+            const PARTICIPANT_FIELDS = "name avatar email isOnline lastSeen customStatus e2eePublicKey e2eeKeyVersion e2eeKeyFingerprint";
             const populated = await Conversation.findById(conversation._id)
-                .populate({ path: "participants", select: "name avatar email" })
+                .populate({ path: "participants", select: PARTICIPANT_FIELDS })
                 .populate({ path: "admins", select: "name avatar" })
                 .lean();
             emitGroupUpdate(io, populated);

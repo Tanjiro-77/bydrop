@@ -21,7 +21,10 @@ export function inferMessageType(data: {
     const mime = data.attachmentMeta?.mimeType || "";
     const resource = data.attachmentMeta?.resourceType || "";
     // Strip query/hash so GIPHY-style URLs (giphy.gif?cid=...) classify correctly
-    const urlPath = typeof data.attachement === "string" ? data.attachement.split(/[?#]/)[0].toLowerCase() : "";
+    const rawCandidate = typeof data.attachement === "string" && data.attachement
+        ? data.attachement
+        : (typeof data.attachmentMeta?.url === "string" ? data.attachmentMeta.url : "");
+    const urlPath = rawCandidate ? rawCandidate.split(/[?#]/)[0].toLowerCase() : "";
     // Check for GIF: mimeType is image/gif or URL path ends with .gif
     if (mime === "image/gif" || urlPath.endsWith(".gif")) {
         return "gif";
@@ -63,7 +66,7 @@ export function formatMessagePayload(message: any, extras?: {
         sender,
         attachement: isDeleted
             ? null
-            : ((message.type === "image" || message.type === "video" || message.type === "file" || message.type === "text" || message.type === "gif")
+            : ((message.type === "image" || message.type === "video" || message.type === "file" || message.type === "gif")
                 ? (message.attachement || message.attachmentMeta?.url || null)
                 : null),
         createdAt: message.createdAt instanceof Date
@@ -112,16 +115,17 @@ export function formatMessagePayload(message: any, extras?: {
 }
 
 /** Mask voter identities for anonymous polls according to the viewing user. */
-export function maskAnonymousPoll(poll: any, viewerId: string) {
+export function maskAnonymousPoll(poll: any, viewerId?: string | null) {
     if (!poll || !poll.isAnonymous) return poll;
     const rawPoll = typeof poll.toObject === "function" ? poll.toObject() : poll;
+    const safeViewerId = viewerId ? String(viewerId) : "";
     return {
         ...rawPoll,
         options: (rawPoll.options || []).map((opt: any) => ({
             id: opt.id,
             text: opt.text,
             votes: (opt.votes || []).map((v: any) => {
-                const isViewer = v.userId?.toString?.() === viewerId.toString();
+                const isViewer = Boolean(safeViewerId && v.userId?.toString?.() === safeViewerId);
                 return {
                     userId: isViewer ? v.userId : "anon",
                     userName: isViewer ? v.userName : "Anonymous",
@@ -149,7 +153,7 @@ const ALLOWED_MIME = new Set([
 ]);
 
 const BLOCKED_EXTENSIONS = new Set([
-    "exe", "bat", "cmd", "sh", "ps1", "msi", "apk", "ipa", "jar",
+    "exe", "bat", "cmd", "sh", "ps1", "msi", "apk", "ipa", "jar", "scr", "com", "pif", "reg", "lnk", "hta", "xml", "xsl",
     "js", "mjs", "cjs", "ts", "jsx", "tsx",
     "html", "htm", "xhtml", "svg", "php", "py", "rb", "pl", "cgi", "vbs", "dll", "so",
 ]);

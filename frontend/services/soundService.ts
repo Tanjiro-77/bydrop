@@ -80,6 +80,11 @@ let outgoingPlayer: AudioPlayer | null = null;
 let previewPlayer: AudioPlayer | null = null;
 let notifPlayer: AudioPlayer | null = null;
 let previewTimer: ReturnType<typeof setTimeout> | null = null;
+let notifTimer: ReturnType<typeof setTimeout> | null = null;
+let incomingGen = 0;
+let outgoingGen = 0;
+let previewGen = 0;
+let notifGen = 0;
 
 function releasePlayer(player: AudioPlayer | null): null {
     if (!player) return null;
@@ -125,7 +130,7 @@ export async function syncCallRingtoneToBackend(
         const jwt = authToken || (await getAuthToken());
         if (!jwt) return;
 
-        await fetch(`${API_URL}/api/user/call-ringtone`, {
+        const res = await fetch(`${API_URL}/api/user/call-ringtone`, {
             method: "PUT",
             headers: {
                 "Content-Type": "application/json",
@@ -133,6 +138,9 @@ export async function syncCallRingtoneToBackend(
             },
             body: JSON.stringify({ callRingtone: id }),
         });
+        if (!res.ok) {
+            console.warn("syncCallRingtoneToBackend failed with HTTP", res.status);
+        }
     } catch {
         // Non-blocking when offline
     }
@@ -186,18 +194,34 @@ async function startAudioClip({
 
 export async function playNotificationSound(): Promise<void> {
     if (Platform.OS === "web") return;
+    const gen = ++notifGen;
     try {
         const pref = await AsyncStorage.getItem(SOUND_ENABLED_KEY);
-        if (pref === "false") return;
+        if (pref === "false" || gen !== notifGen) return;
 
+        if (notifTimer) {
+            clearTimeout(notifTimer);
+            notifTimer = null;
+        }
         notifPlayer = releasePlayer(notifPlayer);
-        notifPlayer = await startAudioClip({
+        const created = await startAudioClip({
             asset: NOTIFICATION_SOUND_ASSET,
             loop: false,
             volume: 0.85,
             playsInSilentMode: false,
             interruptionMode: "mixWithOthers",
         });
+        if (gen !== notifGen) {
+            releasePlayer(created);
+            return;
+        }
+        notifPlayer = created;
+        notifTimer = setTimeout(() => {
+            if (gen === notifGen) {
+                notifPlayer = releasePlayer(notifPlayer);
+            }
+            notifTimer = null;
+        }, 4000);
     } catch {
         // Ignore playback failures when device audio focus is locked
     }
@@ -208,25 +232,33 @@ export async function playNotificationSound(): Promise<void> {
  */
 export async function startIncomingRingtone(explicitId?: string | null): Promise<void> {
     if (Platform.OS === "web") return;
+    const gen = ++incomingGen;
     try {
         stopPreviewRingtone();
         await initIncomingRingtone();
+        if (gen !== incomingGen) return;
         const option = getIncomingRingtoneOption(explicitId || cachedRingtoneId);
 
         incomingPlayer = releasePlayer(incomingPlayer);
-        incomingPlayer = await startAudioClip({
+        const created = await startAudioClip({
             asset: option.asset,
             loop: true,
             volume: 1.0,
             playsInSilentMode: true,
             interruptionMode: "doNotMix",
         });
+        if (gen !== incomingGen) {
+            releasePlayer(created);
+            return;
+        }
+        incomingPlayer = created;
     } catch {
         // Ignore audio focus failures
     }
 }
 
 export function stopIncomingRingtone(): void {
+    incomingGen += 1;
     incomingPlayer = releasePlayer(incomingPlayer);
 }
 
@@ -235,12 +267,13 @@ export function stopIncomingRingtone(): void {
  */
 export async function startOutgoingRingback(): Promise<void> {
     if (Platform.OS === "web") return;
+    const gen = ++outgoingGen;
     try {
         const pref = await AsyncStorage.getItem(SOUND_ENABLED_KEY);
-        if (pref === "false") return;
+        if (pref === "false" || gen !== outgoingGen) return;
 
         outgoingPlayer = releasePlayer(outgoingPlayer);
-        outgoingPlayer = await startAudioClip({
+        const created = await startAudioClip({
             asset: OUTGOING_CALL_SOUND_ASSET,
             loop: true,
             volume: 0.9,
@@ -248,12 +281,18 @@ export async function startOutgoingRingback(): Promise<void> {
             interruptionMode: "doNotMix",
             shouldRouteThroughEarpiece: false,
         });
+        if (gen !== outgoingGen) {
+            releasePlayer(created);
+            return;
+        }
+        outgoingPlayer = created;
     } catch {
         // Ignore audio focus failures
     }
 }
 
 export function stopOutgoingRingback(): void {
+    outgoingGen += 1;
     outgoingPlayer = releasePlayer(outgoingPlayer);
 }
 
@@ -273,20 +312,32 @@ export async function releaseCallAudioSession(): Promise<void> {
  */
 export async function previewIncomingRingtone(id: IncomingRingtoneId): Promise<void> {
     if (Platform.OS === "web") return;
+    const gen = ++previewGen;
     try {
-        stopPreviewRingtone();
+        if (previewTimer) {
+            clearTimeout(previewTimer);
+            previewTimer = null;
+        }
+        previewPlayer = releasePlayer(previewPlayer);
         const option = getIncomingRingtoneOption(id);
 
-        previewPlayer = await startAudioClip({
+        const created = await startAudioClip({
             asset: option.asset,
             loop: true,
             volume: 0.95,
             playsInSilentMode: true,
             interruptionMode: "doNotMix",
         });
+        if (gen !== previewGen) {
+            releasePlayer(created);
+            return;
+        }
+        previewPlayer = created;
 
         previewTimer = setTimeout(() => {
-            stopPreviewRingtone();
+            if (gen === previewGen) {
+                stopPreviewRingtone();
+            }
         }, 5500);
     } catch {
         // Ignore preview errors
@@ -294,6 +345,7 @@ export async function previewIncomingRingtone(id: IncomingRingtoneId): Promise<v
 }
 
 export function stopPreviewRingtone(): void {
+    previewGen += 1;
     if (previewTimer) {
         clearTimeout(previewTimer);
         previewTimer = null;

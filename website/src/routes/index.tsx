@@ -29,13 +29,13 @@ import { sounds } from "@/lib/sound";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Bydrop v5.0.0 — Connect Beyond Messages | Real-Time Chat & Calls" },
+      { title: "Bydrop v5.0.1 — Connect Beyond Messages | Real-Time Chat & Calls" },
       {
         name: "description",
         content:
           "Bydrop is a full-stack, real-time messaging application with AI voice note transcription, durable cloud settings sync, 20+ flagship chat tools, Agora voice & video calls, Story Studio, and Biometric Vault.",
       },
-      { property: "og:title", content: "Bydrop v5.0.0 — Connect Beyond Messages" },
+      { property: "og:title", content: "Bydrop v5.0.1 — Connect Beyond Messages" },
       {
         property: "og:description",
         content:
@@ -287,7 +287,7 @@ function IndexPage() {
                 </span>
                 <div>
                   <span className="font-mono text-[10px] uppercase font-bold tracking-widest text-emerald-400">
-                    v5.0.0 Superpowers
+                    v5.0.1 Superpowers
                   </span>
                   <h3 className="font-display text-2xl font-extrabold text-foreground">
                     Voice Transcription, 6-Language Translation & Durable Sync

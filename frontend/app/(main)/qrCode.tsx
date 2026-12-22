@@ -163,7 +163,16 @@ export default function QRCodeScreen() {
                 hapticTap("celebration");
                 const convId = String(res.data._id || res.data.conversationId);
                 if (res.data.alreadyMember) {
-                    router.replace("/(main)/home");
+                    router.replace({
+                        pathname: "/(main)/conversation",
+                        params: {
+                            id: convId,
+                            name: res.data.name || "Group",
+                            avatar: res.data.avatar || "",
+                            type: "group",
+                            participants: JSON.stringify(res.data.participants || []),
+                        },
+                    });
                     return;
                 }
                 router.replace({
@@ -339,7 +348,7 @@ export default function QRCodeScreen() {
                             </View>
 
                             {/* QR Matrix SVG Card */}
-                            <BydropQrSvg value={userId + inviteLink} size={QR_SIZE} color={qrColor} />
+                            <BydropQrSvg value={inviteLink} size={QR_SIZE} color={qrColor} />
 
                             {/* QR Color Personalizer */}
                             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, marginTop: verticalScale(12) }}>
@@ -402,10 +411,10 @@ export default function QRCodeScreen() {
                             style={styles.card}
                         >
                             <Typo size={16} fontWeight="700" color={colors.neutral900} style={{ textAlign: "center" }}>
-                                Scan Contact or Group QR
+                                Paste Contact or Group Invite
                             </Typo>
                             <Typo size={12.5} color={colors.neutral500} style={{ textAlign: "center", marginTop: 4, marginBottom: verticalScale(16) }}>
-                                Align the QR code inside the frame to connect
+                                Paste a Bydrop invite link or ID below (live camera scanning requires a camera build)
                             </Typo>
 
                             {/* Viewfinder Frame */}

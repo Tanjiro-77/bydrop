@@ -51,7 +51,7 @@ export const getDeviceDiagnostics = (currentRoute?: string): DeviceDiagnostics =
     const osName = Device.osName || Platform.OS;
     const osVersion = Device.osVersion || `${Platform.Version}`;
     const modelName = Device.modelName || (Platform.OS === "android" ? "Android Device" : "iOS Device");
-    const appVersion = Constants.expoConfig?.version || "4.2.1";
+    const appVersion = Constants.expoConfig?.version || "5.0.1";
 
     return {
         os: `${osName} ${osVersion}`,
@@ -316,12 +316,9 @@ export const setupGlobalErrorHandlers = () => {
                     isFatal,
                 });
 
-                // In production once UI is mounted, downgrade uncaught runtime callback exceptions
-                // to non-fatal so native ExceptionsManager logs instead of hard-killing the app.
-                const devRuntime = typeof __DEV__ !== "undefined" && __DEV__;
-                const forwardFatal = devRuntime || !isRootUiMounted ? isFatal : false;
+                // Always forward real fatality to native crash handlers so corrupted state is never masked.
                 if (typeof defaultHandler === "function") {
-                    defaultHandler(error, forwardFatal);
+                    defaultHandler(error, isFatal);
                 }
             } finally {
                 isHandlingGlobalError = false;

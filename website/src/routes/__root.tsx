@@ -247,7 +247,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Bydrop v5.0 — Connect Beyond Messages" },
+      { title: "Bydrop v5.0.1 — Connect Beyond Messages" },
       {
         name: "description",
         content:
@@ -255,7 +255,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { name: "author", content: "Arnav Khari" },
       { name: "theme-color", content: "#f59e0b" },
-      { property: "og:title", content: "Bydrop v5.0 — Connect Beyond Messages" },
+      { property: "og:title", content: "Bydrop v5.0.1 — Connect Beyond Messages" },
       {
         property: "og:description",
         content:

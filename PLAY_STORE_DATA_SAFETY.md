@@ -1,6 +1,6 @@
 # Google Play Console — Data Safety & Permissions Reference (`com.bydrop.chat`)
 
-> **App:** Bydrop (`com.bydrop.chat`, deep-link scheme `bydrop://`, v5.0.0)
+> **App:** Bydrop (`com.bydrop.chat`, deep-link scheme `bydrop://`, v5.0.1)
 > **Source of Truth:** Matched directly to the audited `frontend/` and `backend/` codebases (`User`, `Conversation`, `Message`, `Call`, `Story`, `Report`, `AppErrorReport`, `TranslationCache`, `frontend/app.json`, and third-party API integrations).
 
 ---
@@ -26,7 +26,7 @@
 | **Personal info** | **Name** | Yes | No | No | Required | Account profile & display name (`User.name`). App functionality, Account management. |
 | **Personal info** | **Email address** | Yes | No | No | Required | Account login, Google Sign-In, password reset, security alerts (`User.email`). |
 | **Personal info** | **User IDs** | Yes | No | No | Required | Internal MongoDB `User._id`, optional `googleId`, E2EE public key identifier. App functionality. |
-| **Personal info** | **Phone number** | Yes | No | Partial | Optional | Optional profile phone (`User.phone`). Address-book phone numbers sent during Contact Sync (`/api/contacts/sync`) are normalized ephemerally to match registered users and are not permanently stored. |
+| **Personal info** | **Phone number** | Yes | No | Partial | Required | Required account identifier & friend discovery (`User.phoneNumber`). Address-book phone numbers sent during Contact Sync (`/api/contacts/sync`) are normalized ephemerally to match registered users and are not permanently stored. |
 | **Messages** | **Other in-app messages** | Yes | No | No | Required for chat | Text, GIF metadata, scheduled messages, polls, checklists, locations, and story replies. **E2EE chats:** Encrypted client-side (`X25519` + `XSalsa20-Poly1305`) before upload (`content: ""`, `isEncrypted: true`, `e2ee` ciphertext). **Non-E2EE / Stories:** Stored over TLS in MongoDB. |
 | **Photos and videos** | **Photos** | Yes | No | No | Optional | Profile/group avatars, chat images (encrypted client-side in E2EE chats before Cloudinary upload), stories, and optional bug report screenshots (`AppErrorReport.screenshotUrl`). |
 | **Photos and videos** | **Videos** | Yes | No | No | Optional | Shared chat videos (encrypted client-side in E2EE chats) and Stories stored on Cloudinary over HTTPS. |
@@ -99,3 +99,23 @@ Every permission declared under `expo.android.permissions` in `frontend/app.json
 | **Sentry (`@sentry/react-native`)** | Crash & error reporting | Sanitized error stack traces, device OS/version, anonymized user ID | `beforeSend` and `setSentryUser` scrub emails, usernames, tokens, passwords, private keys, and URLs (`frontend/services/errorReporter.ts`). |
 | **MyMemory Translation API** | Optional on-demand message translation | Single message text explicitly selected by the user + target language | User-initiated only; rate-limited (`20 / 15m`), URL/HTML sanitized. |
 | **Google Gemini / Optional STT** | Optional voice-note transcription | Audio file from **non-E2EE** voice message only when tapped by verified chat member | Strictly blocked if message is E2EE (`isEncrypted` / `e2ee`), requires `messageId` + conversation membership (`transcribe.controller.ts`), rate-limited (`10 / 15m`). |
+
+---
+
+## 6. Store Submission Readiness (Google Play Store & PhonePe / Indus Appstore)
+
+### Build Profiles (`frontend/eas.json`)
+- **Google Play Store (AAB):** `eas build --platform android --profile production` (targets **Android 16 / API 36**, R8 minification & resource shrinking, `allowBackup=false`, `usesCleartextTraffic=false`, `network_security_config.xml`, `version: 5.0.1`, `versionCode: 13`).
+- **PhonePe Appstore / Indus Appstore (Signed Store APK):** `eas build --platform android --profile indus-apk` (produces a release-signed `.apk` with identical package name `com.bydrop.chat` and production keystore so users can update seamlessly).
+
+### Pre-Submission Checklist
+- [x] `android.package` (`com.bydrop.chat`), `version` (`5.0.1`), `versionCode` (`13`) synced across `app.json`, `package.json`, and `about.tsx`
+- [x] Android 16 (`compileSdkVersion: 36`, `targetSdkVersion: 36`) enforced in `plugins/withAndroidHardening.js`
+- [x] HTTPS-only enforcement via `network_security_config.xml` + `usesCleartextTraffic="false"` + `allowBackup="false"`
+- [x] In-app **Delete Account** (`Settings -> Delete Account` -> `DELETE /api/users/me`)
+- [x] In-app **Block User** and **Report Content / Bug** flows (UGC safety compliance)
+- [x] In-app **Privacy Policy** updated with India **IT Act 2000 & DPDP Act 2023** disclosures & Grievance Officer contact
+- [x] Android App Links `intentFilters` & iOS `associatedDomains` declared for `bydrop.app` / `www.bydrop.app`
+- [ ] **Action Required (External):** Upload `google-services.json` (Firebase FCM), host `/.well-known/assetlinks.json` and `/.well-known/apple-app-site-association` on `bydrop.app`, host public Privacy Policy & Account Deletion web URLs, and upload `512x512` icon + store screenshots (plus localized descriptions for PhonePe Appstore's 12 Indian languages).
+- [ ] **Action Required (Server `.env`):** Configure `RESEND_API_KEY` or `PASSWORD_RESET_WEBHOOK_URL` for password-reset emails, `ALLOWED_ORIGINS` (HTTPS), `GOOGLE_CLIENT_ID`/`GOOGLE_ANDROID_CLIENT_ID`/`GOOGLE_IOS_CLIENT_ID`, and `AGORA_APP_ID`/`AGORA_APP_CERTIFICATE`.
+- [ ] **Action Required (Play Console):** Complete Photo/Video picker justification if retaining `READ_MEDIA_IMAGES`/`READ_MEDIA_VIDEO`, and declare core VoIP calling use case for `USE_FULL_SCREEN_INTENT` & `FOREGROUND_SERVICE_PHONE_CALL`.

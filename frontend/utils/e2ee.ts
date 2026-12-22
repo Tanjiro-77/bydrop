@@ -57,13 +57,16 @@ export function bytesToBase64(bytes: Uint8Array): string {
 }
 
 export function base64ToBytes(b64: string): Uint8Array {
-    const clean = b64.replace(/[^A-Za-z0-9+/=]/g, "");
+    const clean = (b64 || "").replace(/[^A-Za-z0-9+/=]/g, "");
     const len = clean.length;
     if (len === 0) return new Uint8Array(0);
+    if (len % 4 !== 0) {
+        throw new Error("Invalid base64 length");
+    }
     let pad = 0;
     if (clean[len - 1] === "=") pad++;
     if (clean[len - 2] === "=") pad++;
-    const outLen = (len * 3) / 4 - pad;
+    const outLen = Math.max(0, (len * 3) / 4 - pad);
     const out = new Uint8Array(outLen);
     let j = 0;
     for (let i = 0; i < len; i += 4) {
@@ -71,6 +74,9 @@ export function base64ToBytes(b64: string): Uint8Array {
         const c1 = B64_CHARS.indexOf(clean[i + 1]);
         const c2 = clean[i + 2] === "=" ? 0 : B64_CHARS.indexOf(clean[i + 2]);
         const c3 = clean[i + 3] === "=" ? 0 : B64_CHARS.indexOf(clean[i + 3]);
+        if (c0 < 0 || c1 < 0 || c2 < 0 || c3 < 0) {
+            throw new Error("Invalid base64 character");
+        }
         const n = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;
         if (j < outLen) out[j++] = (n >> 16) & 0xff;
         if (j < outLen) out[j++] = (n >> 8) & 0xff;
@@ -110,19 +116,21 @@ function bytesToUtf8(bytes: Uint8Array): string {
         const b0 = bytes[i++];
         if (b0 < 0x80) {
             out += String.fromCharCode(b0);
-        } else if ((b0 & 0xe0) === 0xc0) {
+        } else if ((b0 & 0xe0) === 0xc0 && i < bytes.length) {
             const b1 = bytes[i++] & 0x3f;
             out += String.fromCharCode(((b0 & 0x1f) << 6) | b1);
-        } else if ((b0 & 0xf0) === 0xe0) {
+        } else if ((b0 & 0xf0) === 0xe0 && i + 1 < bytes.length) {
             const b1 = bytes[i++] & 0x3f;
             const b2 = bytes[i++] & 0x3f;
             out += String.fromCharCode(((b0 & 0x0f) << 12) | (b1 << 6) | b2);
-        } else {
+        } else if ((b0 & 0xf8) === 0xf0 && i + 2 < bytes.length) {
             const b1 = bytes[i++] & 0x3f;
             const b2 = bytes[i++] & 0x3f;
             const b3 = bytes[i++] & 0x3f;
             const cp = (((b0 & 0x07) << 18) | (b1 << 12) | (b2 << 6) | b3) - 0x10000;
             out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+        } else {
+            out += "\uFFFD";
         }
     }
     return out;
@@ -182,6 +190,13 @@ const publicKeyCache = new Map<string, { publicKey: string; keyVersion: number; 
 // Track in-flight key requests to prevent duplicate requests and enable coordinated waiting
 // Using Promise coalescing: all concurrent callers share the same Promise
 const inFlightKeyRequests = new Map<string, Promise<string | null>>();
+
+export function clearE2EESessionCaches(): void {
+    identityCache.clear();
+    convKeyCache.clear();
+    publicKeyCache.clear();
+    inFlightKeyRequests.clear();
+}
 
 // Default retry parameters for key acquisition
 const KEY_RETRY_MAX_ATTEMPTS = 5;
@@ -293,10 +308,15 @@ export async function ensureIdentityKeyPair(userId: string): Promise<E2EEIdentit
     return keys;
 }
 
-export async function publishMyPublicKey(userId: string, token?: string | null): Promise<E2EEIdentityKeys> {
+export async function publishMyPublicKey(
+    userId: string,
+    token?: string | null,
+    options?: { rotateIfConflict?: boolean }
+): Promise<E2EEIdentityKeys> {
     const keys = await ensureIdentityKeyPair(userId);
     const authToken = token || (await getAuthToken());
-    if (authToken) {
+    if (!authToken) return keys;
+    try {
         await axios.put(
             `${API_URL}/api/e2ee/keys`,
             {
@@ -308,7 +328,35 @@ export async function publishMyPublicKey(userId: string, token?: string | null):
                 headers: { Authorization: `Bearer ${authToken}` },
                 timeout: 10000,
             }
-        ).catch(() => {});
+        );
+    } catch (err: any) {
+        if (options?.rotateIfConflict && err?.response?.status === 409) {
+            const serverVersion = Number(err.response?.data?.data?.keyVersion) || keys.keyVersion;
+            const nextVersion = Math.max(serverVersion, keys.keyVersion) + 1;
+            const rotated: E2EEIdentityKeys = { ...keys, keyVersion: nextVersion };
+            const storageKey = `${IDENTITY_KEY_PREFIX}${userId}`;
+            await setSecureItem(storageKey, JSON.stringify(rotated));
+            identityCache.set(userId, rotated);
+            await axios.put(
+                `${API_URL}/api/e2ee/keys`,
+                {
+                    publicKey: rotated.publicKey,
+                    keyVersion: rotated.keyVersion,
+                    fingerprint: rotated.fingerprint,
+                },
+                {
+                    headers: { Authorization: `Bearer ${authToken}` },
+                    timeout: 10000,
+                }
+            ).catch((retryErr) => {
+                console.warn("E2EE key rotation publish failed:", retryErr?.message || retryErr);
+            });
+            return rotated;
+        }
+        // 409 during normal login simply means our same/higher version key is already published
+        if (err?.response?.status !== 409) {
+            console.warn("E2EE key publish failed:", err?.message || err);
+        }
     }
     return keys;
 }
@@ -550,7 +598,7 @@ export async function getOrCreateConversationKey(
 
             // Fetch authoritative keys from server first — never silently generate a conflicting key on network failure
             let resolvedEncryptedKeys = existingEncryptedKeys;
-            if (!Array.isArray(resolvedEncryptedKeys)) {
+            if (!Array.isArray(resolvedEncryptedKeys) || resolvedEncryptedKeys.length === 0) {
                 const serverKeys = await fetchConversationKeysFromServer(conversationId);
                 if (!serverKeys) {
                     return null;
@@ -672,12 +720,19 @@ export async function getOrCreateConversationKey(
 
             if (wrappedEntries.length > 0) {
                 const token = await getAuthToken();
-                if (token) {
-                    await axios.put(
+                if (!token) return null;
+                try {
+                    const putRes = await axios.put(
                         `${API_URL}/api/e2ee/conversations/${conversationId}/keys`,
                         { encryptedKeys: wrappedEntries, keyVersion },
                         { headers: { Authorization: `Bearer ${token}` }, timeout: 10000 }
-                    ).catch(() => {});
+                    );
+                    if (!putRes.data?.success) {
+                        return null;
+                    }
+                } catch (uploadErr) {
+                    console.warn("Failed to publish wrapped conversation keys:", uploadErr);
+                    return null;
                 }
             }
 
@@ -878,7 +933,7 @@ async function deriveBackupKeyV2(passphrase: string, saltB64: string): Promise<U
     return hashBytes.slice(0, 32);
 }
 
-function deriveBackupKeyV3(passphrase: string, saltBytes: Uint8Array): Uint8Array {
+async function deriveBackupKeyV3(passphrase: string, saltBytes: Uint8Array): Promise<Uint8Array> {
     const passBytes = utf8ToBytes(passphrase);
     const combined = new Uint8Array(saltBytes.length + passBytes.length);
     combined.set(saltBytes, 0);
@@ -886,20 +941,25 @@ function deriveBackupKeyV3(passphrase: string, saltBytes: Uint8Array): Uint8Arra
     let digest = nacl.hash(combined);
     const stepInput = new Uint8Array(saltBytes.length + digest.length);
     stepInput.set(saltBytes, 0);
+    const chunkSize = 2500;
     for (let i = 0; i < KDF_ITERATIONS_V3; i++) {
         stepInput.set(digest, saltBytes.length);
         digest = nacl.hash(stepInput);
+        // Yield periodically so the UI thread stays responsive during backup/restore
+        if (i > 0 && i % chunkSize === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        }
     }
     return digest.slice(0, 32);
 }
 
 /**
  * Derive backup key with automatic version detection
- * Supports v1 (legacy), v2 (PBKDF2), and v3 (fast salted SHA-512 stretching)
+ * Supports v1 (legacy), v2 (PBKDF2-like legacy), and v3 (chunked salted SHA-512 stretching)
  */
 async function deriveBackupKey(passphrase: string, saltBytes: Uint8Array, kdfVersion: number = 1): Promise<Uint8Array> {
     if (kdfVersion >= 3) {
-        return deriveBackupKeyV3(passphrase, saltBytes);
+        return await deriveBackupKeyV3(passphrase, saltBytes);
     }
     if (kdfVersion === 2) {
         // V2 uses salt as base64 string and returns PBKDF2-derived key
@@ -910,10 +970,13 @@ async function deriveBackupKey(passphrase: string, saltBytes: Uint8Array, kdfVer
 }
 
 export async function backupMyKeyToServer(userId: string, passphrase: string, token?: string | null): Promise<boolean> {
+    if (typeof passphrase !== "string" || passphrase.trim().length < 6) {
+        throw new Error("Backup passphrase must be at least 6 characters.");
+    }
     ensurePrng();
     const keys = await ensureIdentityKeyPair(userId);
     const salt = nacl.randomBytes(16);
-    const kdfVersion = 3; // Fast synchronous salted KDF v3
+    const kdfVersion = 3; // Chunked salted KDF v3
     const derivedKey = await deriveBackupKey(passphrase, salt, kdfVersion);
     const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
     const boxed = nacl.secretbox(base64ToBytes(keys.secretKey), nonce, derivedKey);
@@ -922,11 +985,8 @@ export async function backupMyKeyToServer(userId: string, passphrase: string, to
     if (!authToken) return false;
 
     const res = await axios.put(
-        `${API_URL}/api/e2ee/keys`,
+        `${API_URL}/api/e2ee/backup`,
         {
-            publicKey: keys.publicKey,
-            keyVersion: keys.keyVersion,
-            fingerprint: keys.fingerprint,
             keyBackup: {
                 ciphertext: bytesToBase64(boxed),
                 nonce: bytesToBase64(nonce),

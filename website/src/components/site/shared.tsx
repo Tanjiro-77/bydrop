@@ -53,15 +53,15 @@ import {
 } from "lucide-react";
 import { sounds } from "@/lib/sound";
 
-export const APP_VERSION = "v5.0.0";
+export const APP_VERSION = "v5.0.1";
 export const PACKAGE_ID = "com.arnav5569.chat";
 export const APK_DOWNLOAD_LINK =
-  "https://github.com/Tanjiro-77/bydrop/releases/download/Bydrop_v5.0.0/Bydrop_v5.0.0.apk";
+  "https://github.com/Tanjiro-77/bydrop/releases/download/Bydrop_v5.0.1/Bydrop_v5.0.1.apk";
 export const APK_BACKUP_DOWNLOAD_LINK =
   "https://github.com/Tanjiro-77/bydrop/releases/latest";
 export const GITHUB_URL = "https://github.com/Tanjiro-77/bydrop";
 export const FEEDBACK_EMAIL =
-  "mailto:arnavkhari.77@gmail.com?subject=Bydrop%20v5.0.0%20Feedback&body=Hi%20Arnav%2C%0A%0AHere%27s%20my%20feedback%20on%20Bydrop%20v5.0.0%3A%0A%0A-%20%5BDescribe%20the%20feedback%2C%20idea%20or%20bug%5D%0A%0ADevice%3A%20%5BYour%20phone%20model%5D%0AAndroid%20%2F%20iOS%20version%3A%20%5BVersion%5D%0A%0AThanks%21";
+  "mailto:arnavkhari.77@gmail.com?subject=Bydrop%20v5.0.1%20Feedback&body=Hi%20Arnav%2C%0A%0AHere%27s%20my%20feedback%20on%20Bydrop%20v5.0.1%3A%0A%0A-%20%5BDescribe%20the%20feedback%2C%20idea%20or%20bug%5D%0A%0ADevice%3A%20%5BYour%20phone%20model%5D%0AAndroid%20%2F%20iOS%20version%3A%20%5BVersion%5D%0A%0AThanks%21";
 export const DEVELOPER_NAME = "Arnav Khari";
 
 export const featureGroups = [
@@ -292,8 +292,8 @@ export const featureGroups = [
     ],
   },
   {
-    name: "v5.0.0 AI Transcription, Durable Sync & Calling",
-    badge: "New in 4.2.1",
+    name: "v5.0.1 AI Transcription, Durable Sync & Calling",
+    badge: "New in 5.0.1",
     color: "from-amber-500/25 to-yellow-500/10",
     textCol: "text-amber-500",
     items: [

@@ -67,6 +67,27 @@ const formatDuration = (seconds: number): string => {
 };
 
 // ─────────────────────────────────────────────
+// EMOJI KEYWORDS (enables text search like "heart", "fire", "smile")
+// ─────────────────────────────────────────────
+const EMOJI_KEYWORDS: Record<string, string> = {
+    "❤️": "heart love red", "🧡": "heart love orange", "💛": "heart love yellow", "💚": "heart love green",
+    "💙": "heart love blue", "💜": "heart love purple", "🖤": "heart love black", "🤍": "heart love white",
+    "😂": "laugh crying funny joy lol haha", "🤣": "rofl laugh funny lol", "😍": "love heart eyes cute",
+    "🥰": "love smiling hearts cute", "😘": "kiss love heart", "😊": "smile happy blush",
+    "😎": "cool sunglasses", "🤩": "star eyes excited amazing", "🥳": "party celebrate birthday",
+    "😭": "cry sad sob tears", "😢": "sad cry tear", "😡": "angry mad rage", "😱": "shock scream omg",
+    "😮": "wow surprise gasp", "🤯": "mind blown shocked", "🤔": "think hmm wonder",
+    "🙄": "eye roll annoyed", "😴": "sleep tired zzz", "😀": "smile happy grin", "😁": "smile grin happy",
+    "👍": "thumbs up yes ok good nice like", "👎": "thumbs down no bad dislike", "👏": "clap applause bravo",
+    "🙌": "celebrate praise yay hands", "🙏": "please thanks pray namaste", "🤝": "handshake deal agree",
+    "👌": "ok perfect nice", "✌️": "peace victory", "🤞": "fingers crossed luck", "🤟": "love you rock",
+    "👋": "wave hi hello bye", "🫶": "heart hands love", "💪": "strong muscle gym flex",
+    "🔥": "fire hot lit flame", "💯": "100 hundred perfect", "✨": "sparkle shine magic",
+    "💫": "star dizzy sparkle", "🎉": "party tada celebrate congrats", "🎊": "confetti party celebrate",
+    "🚀": "rocket launch space fast", "💀": "skull dead rip", "☠️": "skull danger", "💩": "poop",
+};
+
+// ─────────────────────────────────────────────
 // EMOJI CATEGORIES
 // ─────────────────────────────────────────────
 const EMOJI_CATEGORIES: { icon: string; label: string; emojis: string[] }[] = [
@@ -246,8 +267,16 @@ const EmojiGridPopup = ({
     const [activeCategory, setActiveCategory] = useState(0);
 
     const filteredEmojis = useMemo(() => {
-        if (!search.trim()) return null;
-        return EMOJI_CATEGORIES.flatMap(c => c.emojis).filter(e => e.includes(search.trim()));
+        const q = search.trim().toLowerCase();
+        if (!q) return null;
+        return EMOJI_CATEGORIES.flatMap(c => {
+            const catMatches = c.label.toLowerCase().includes(q);
+            return c.emojis.filter(e => {
+                if (e.includes(q) || catMatches) return true;
+                const kw = EMOJI_KEYWORDS[e];
+                return kw ? kw.includes(q) : false;
+            });
+        });
     }, [search]);
 
     const displayEmojis = filteredEmojis ?? EMOJI_CATEGORIES[activeCategory].emojis;
@@ -1032,6 +1061,10 @@ const callMessageBubbleStyles = StyleSheet.create({
 // ─────────────────────────────────────────────
 const FileBubble = ({ meta, isMe }: { meta: AttachmentMetaProps; isMe: boolean }) => {
     const handleOpen = async () => {
+        if (!meta?.url || !isSafeExternalUrl(meta.url)) {
+            BubblyAlert.alert("Unsafe Link", "This file link cannot be opened.");
+            return;
+        }
         try {
             const supported = await Linking.canOpenURL(meta.url);
             if (supported) await Linking.openURL(meta.url);
@@ -1184,9 +1217,14 @@ const PollBubble = ({
 
     useEffect(() => {
         if (!poll.endsAt || poll.isClosed) return;
+        const endMs = new Date(poll.endsAt).getTime();
+        if (Number.isNaN(endMs) || Date.now() >= endMs) return;
 
         const interval = setInterval(() => {
             setTick(value => value + 1);
+            if (Date.now() >= endMs) {
+                clearInterval(interval);
+            }
         }, 1000);
 
         return () => clearInterval(interval);
@@ -2188,7 +2226,7 @@ const MessageItem = ({
     const { user: currentUser } = useAuth();
     const insets = useSafeAreaInsets();
     const { width: screenWidth } = useWindowDimensions();
-    const isMe = currentUser?.id == item?.sender?.id;
+    const isMe = Boolean(currentUser?.id && item?.sender?.id && String(currentUser.id) === String(item.sender.id));
     const formattedTime = useMemo(() => formatTime12h(item.createdAt), [item.createdAt]);
 
     const [showActions, setShowActions] = useState(false);
@@ -2668,6 +2706,10 @@ const MessageItem = ({
     };
     const handleOpenFile = async () => {
         if (!item.attachmentMeta?.url) return;
+        if (!isSafeExternalUrl(item.attachmentMeta.url)) {
+            BubblyAlert.alert("Unsafe Link", "This file link cannot be opened.");
+            return;
+        }
         try {
             const supported = await Linking.canOpenURL(item.attachmentMeta.url);
             if (supported) await Linking.openURL(item.attachmentMeta.url);
@@ -3501,11 +3543,15 @@ const MessageItem = ({
                                             onPress={() => {
                                                 handleDismiss();
                                                 const url = item.attachement || item.attachmentMeta?.url;
-                                                if (url) Linking.openURL(url).catch(() => BubblyAlert.alert("Error", "Could not open image for saving."));
+                                                if (url && isSafeExternalUrl(url)) {
+                                                    Linking.openURL(url).catch(() => BubblyAlert.alert("Error", "Could not open image."));
+                                                } else {
+                                                    BubblyAlert.alert("Unavailable", "Cannot open this image URL.");
+                                                }
                                             }}
                                         >
-                                            <View style={styles.actionIconWrap}><Icons.DownloadSimple size={verticalScale(18)} color={colors.neutral700} weight="regular" /></View>
-                                            <Typo size={15} fontWeight="500" color={colors.neutral800}>Save Image</Typo>
+                                            <View style={styles.actionIconWrap}><Icons.ArrowSquareOut size={verticalScale(18)} color={colors.neutral700} weight="regular" /></View>
+                                            <Typo size={15} fontWeight="500" color={colors.neutral800}>Open in Browser</Typo>
                                         </TouchableOpacity>
                                     ) : null}
 
@@ -3606,6 +3652,14 @@ export default React.memo(MessageItem, (prev, next) => {
         prev.item.checklist === next.item.checklist &&
         prev.item.cardState === next.item.cardState &&
         prev.item.isSilent === next.item.isSilent &&
+        prev.item.isEncrypted === next.item.isEncrypted &&
+        prev.item.location?.latitude === next.item.location?.latitude &&
+        prev.item.location?.longitude === next.item.location?.longitude &&
+        prev.item.attachmentMeta?.stickerCaption === next.item.attachmentMeta?.stickerCaption &&
+        prev.item.attachmentMeta?.stickerShape === next.item.attachmentMeta?.stickerShape &&
+        prev.item.attachmentMeta?.size === next.item.attachmentMeta?.size &&
+        prev.item.attachmentMeta?.name === next.item.attachmentMeta?.name &&
+        prev.isNotesToSelf === next.isNotesToSelf &&
         prev.item.replyTo?.id === next.item.replyTo?.id &&
         prev.item.replyTo?.content === next.item.replyTo?.content
     );

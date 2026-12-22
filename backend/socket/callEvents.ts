@@ -185,9 +185,10 @@ export async function acceptCallById(io: SocketIOServer, callId: string, userId:
                     { new: true }
                 );
                 if (stuck) {
-                    cleanupCall(stuck._id.toString());
-                    io.to(userRoom(stuck.callerId.toString())).emit("call:ended", { callId: stuck._id, reason: "timeout" });
-                    io.to(userRoom(stuck.calleeId.toString())).emit("call:ended", { callId: stuck._id, reason: "timeout" });
+                    const stuckId = stuck._id.toString();
+                    cleanupCall(stuckId);
+                    io.to(userRoom(stuck.callerId.toString())).emit("call:ended", { callId: stuckId, reason: "timeout" });
+                    io.to(userRoom(stuck.calleeId.toString())).emit("call:ended", { callId: stuckId, reason: "timeout" });
                 }
             } catch {}
         }, 45_000);
@@ -212,7 +213,7 @@ export async function rejectCallById(io: SocketIOServer, callId: string, userId:
     const updated = await Call.findOneAndUpdate(
         {
             _id: callId,
-            $or: [{ calleeId: userId }, { callerId: userId }],
+            calleeId: userId,
             status: { $in: ["ringing", "connecting"] },
         },
         { $set: { status: "rejected", endedAt: new Date() } },
@@ -486,8 +487,8 @@ export function registerCallEvents(io: SocketIOServer, socket: Socket) {
                 kind: data.kind,
                 caller: { id: callerId, name: callerName, avatar: socket.data.avatar },
                 calleeId: resolvedCalleeId,
-                e2eeMediaKey: (data as any).e2eeMediaKey || undefined,
-                e2eeMediaSalt: (data as any).e2eeMediaSalt || undefined,
+                ...(rawMediaKey ? { e2eeMediaKey: rawMediaKey } : {}),
+                ...(rawMediaSalt ? { e2eeMediaSalt: rawMediaSalt } : {}),
             };
 
             if (calleeSockets.length > 0) {
@@ -566,7 +567,8 @@ export function registerCallEvents(io: SocketIOServer, socket: Socket) {
             if (!call) return;
             const userId = socket.data.userId;
             if (call.callerId.toString() !== userId && call.calleeId.toString() !== userId) return;
-            if (!["ringing", "connecting", "connected"].includes(call.status)) return;
+            // Only transition to connected after the call has been accepted (connecting) or is already connected
+            if (!["connecting", "connected"].includes(call.status)) return;
             const entry = activeCalls.get(call._id.toString());
             if (entry?.ringingTimer) {
                 clearTimeout(entry.ringingTimer);

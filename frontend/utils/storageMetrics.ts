@@ -9,8 +9,10 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Image } from "expo-image";
 import { estimateStickerStorageBytes } from "./stickerStorage";
+import { clearMemoryChatCache } from "./chatCache";
 
 const NETWORK_USAGE_KEY = "@bydrop_network_usage_v1";
+let networkUsageQueue: Promise<unknown> = Promise.resolve();
 
 export interface NetworkUsageStats {
     messagesSent: number;
@@ -181,8 +183,12 @@ export async function clearRealAppCache(): Promise<{ freedBytes: number }> {
     try {
         const allKeys = await AsyncStorage.getAllKeys();
         const cacheKeys = allKeys.filter(
-            (k) => k.startsWith("@bydrop_cache_") || k === "@bydrop_silent_msg_ids_v1"
+            (k) =>
+                k.startsWith("@bydrop_cache_") ||
+                k === "@bydrop_silent_msg_ids_v1" ||
+                k === NETWORK_USAGE_KEY
         );
+        clearMemoryChatCache();
         await Promise.all([
             Image.clearDiskCache?.().catch(() => false),
             Image.clearMemoryCache?.().catch(() => false),
@@ -219,18 +225,24 @@ export async function recordNetworkUsage(delta: {
     mediaBytes?: number;
     callBytes?: number;
 }): Promise<void> {
-    try {
-        const cur = await getNetworkUsageStats();
-        const next: NetworkUsageStats = {
-            messagesSent: cur.messagesSent + Math.max(0, delta.messagesSent || 0),
-            messagesReceived: cur.messagesReceived + Math.max(0, delta.messagesReceived || 0),
-            messageBytes: cur.messageBytes + Math.max(0, delta.messageBytes || 0),
-            mediaBytes: cur.mediaBytes + Math.max(0, delta.mediaBytes || 0),
-            callBytes: cur.callBytes + Math.max(0, delta.callBytes || 0),
-            lastResetAt: cur.lastResetAt,
-        };
-        await AsyncStorage.setItem(NETWORK_USAGE_KEY, JSON.stringify(next));
-    } catch {}
+    return new Promise((resolve) => {
+        networkUsageQueue = networkUsageQueue.then(async () => {
+            try {
+                const cur = await getNetworkUsageStats();
+                const next: NetworkUsageStats = {
+                    messagesSent: cur.messagesSent + Math.max(0, delta.messagesSent || 0),
+                    messagesReceived: cur.messagesReceived + Math.max(0, delta.messagesReceived || 0),
+                    messageBytes: cur.messageBytes + Math.max(0, delta.messageBytes || 0),
+                    mediaBytes: cur.mediaBytes + Math.max(0, delta.mediaBytes || 0),
+                    callBytes: cur.callBytes + Math.max(0, delta.callBytes || 0),
+                    lastResetAt: cur.lastResetAt,
+                };
+                await AsyncStorage.setItem(NETWORK_USAGE_KEY, JSON.stringify(next));
+            } catch {} finally {
+                resolve();
+            }
+        });
+    });
 }
 
 export async function resetNetworkUsageStats(): Promise<NetworkUsageStats> {

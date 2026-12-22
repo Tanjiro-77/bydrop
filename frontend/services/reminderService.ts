@@ -9,8 +9,24 @@ import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 import { formatRichPreviewText, getPrivacyShield, notifyFeatureListeners } from "../utils/featureStorage";
 import { NOTIFICATION_SOUND_FILE } from "./soundService";
+import { setupNotificationChannelsAndCategories } from "./notificationService";
 
 const REMINDERS_KEY = "@bydrop_message_reminders_v1";
+let reminderWriteQueue: Promise<unknown> = Promise.resolve();
+
+export async function clearAllRemindersOnSignOut(): Promise<void> {
+    try {
+        const list = await getActiveReminders();
+        if (Platform.OS !== "web") {
+            await Promise.allSettled(
+                list
+                    .filter((r) => Boolean(r.notificationId))
+                    .map((r) => Notifications.cancelScheduledNotificationAsync(r.notificationId!))
+            );
+        }
+        await AsyncStorage.removeItem(REMINDERS_KEY);
+    } catch {}
+}
 
 export interface SavedMessageReminder {
     id: string;
@@ -52,6 +68,7 @@ export async function scheduleMessageReminder(params: {
         let notificationId: string | null = null;
 
         if (Platform.OS !== "web") {
+            await setupNotificationChannelsAndCategories().catch(() => {});
             const [{ status }, privacy] = await Promise.all([
                 Notifications.getPermissionsAsync(),
                 getPrivacyShield(),
@@ -98,9 +115,18 @@ export async function scheduleMessageReminder(params: {
             remindAt,
         };
 
-        const existing = await getActiveReminders();
-        const next = [...existing, item].slice(0, 50);
-        await AsyncStorage.setItem(REMINDERS_KEY, JSON.stringify(next));
+        await new Promise<void>((resolve) => {
+            reminderWriteQueue = reminderWriteQueue.then(async () => {
+                try {
+                    const existing = await getActiveReminders();
+                    // Keep the newest 50 reminders (never drop the newly added item)
+                    const next = [...existing, item].slice(-50);
+                    await AsyncStorage.setItem(REMINDERS_KEY, JSON.stringify(next));
+                } finally {
+                    resolve();
+                }
+            });
+        });
         notifyFeatureListeners();
         return { success: true, reminder: item };
     } catch (error: any) {

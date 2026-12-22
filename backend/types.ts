@@ -31,6 +31,7 @@ export interface UserProps extends Document {
     password?: string;
     name?: string;
     avatar?: string;
+    bio?: string;
     googleId?: string;
     phoneNumber?: string;
     authProvider?: "local" | "google" | "phone";
@@ -138,6 +139,8 @@ export interface AttachmentMeta {
     mimeType: string;
     size: number;
     resourceType: "image" | "video" | "raw" | "audio";
+    isHd?: boolean;
+    isViewOnce?: boolean;
 }
 
 export interface LocationMeta {

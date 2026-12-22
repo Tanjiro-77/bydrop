@@ -145,8 +145,6 @@ const SharedMediaScreen = () => {
             getMessages({ conversationId: convIdStr, page: 0, limit: 50 });
         }
 
-        const mediaKeyExtractor = useCallback((item: { id: string }) => item.id, []);
-
     return () => {
             cancelled = true;
             clearTimeout(timer);
@@ -212,8 +210,6 @@ const SharedMediaScreen = () => {
             }
         })();
 
-        const mediaKeyExtractor = useCallback((item: { id: string }) => item.id, []);
-
     return () => {
             cancelled = true;
         };
@@ -268,7 +264,6 @@ const SharedMediaScreen = () => {
         const uri = isEncBlob ? decryptedUris[item.id] : (item.attachmentMeta?.url || item.attachement);
         if (!uri && !isEncBlob) return null;
         const isVideo = item.type === "video" || item.attachmentMeta?.mimeType?.startsWith("video/");
-        const mediaKeyExtractor = useCallback((item: { id: string }) => item.id, []);
 
     return (
             <TouchableOpacity
@@ -307,8 +302,6 @@ const SharedMediaScreen = () => {
         const fileSize = formatFileSize(item.attachmentMeta?.size);
         const dateStr = moment(item.createdAt).format("MMM D, YYYY");
 
-        const mediaKeyExtractor = useCallback((item: { id: string }) => item.id, []);
-
     return (
             <TouchableOpacity
                 style={styles.docRow}
@@ -335,7 +328,7 @@ const SharedMediaScreen = () => {
                 <Icons.ArrowSquareOut size={verticalScale(18)} color={colors.neutral400} />
             </TouchableOpacity>
         );
-    }, []);
+    }, [decryptedUris]);
 
     const renderLinkItem = useCallback(({ item }: { item: { url: string; context: string; date: string; id: string } }) => {
         let domain = item.url;
@@ -343,8 +336,6 @@ const SharedMediaScreen = () => {
             const parsed = new URL(item.url);
             domain = parsed.hostname;
         } catch (_) {}
-
-        const mediaKeyExtractor = useCallback((item: { id: string }) => item.id, []);
 
     return (
             <TouchableOpacity

@@ -292,8 +292,19 @@ export async function runMigrations(): Promise<void> {
   if (migrationCompleted) {
     return;
   }
-  await migrateAuthToken();
-  await markMigrationCompleted();
+  const migrated = await migrateAuthToken();
+  if (migrated || !(await hasLegacyToken())) {
+    await markMigrationCompleted();
+  }
+}
+
+async function hasLegacyToken(): Promise<boolean> {
+  try {
+    const AsyncStorage = (await import("@react-native-async-storage/async-storage")).default;
+    return Boolean(await AsyncStorage.getItem(LEGACY_TOKEN_KEY));
+  } catch {
+    return true;
+  }
 }
 
 function pinSaltKey(userId: string): string {
@@ -356,9 +367,7 @@ export async function migratePinStorage(currentUserId: string): Promise<boolean>
   try {
     const existingHash = await getSecureItem(pinHashKey(userKey));
     const AsyncStorage = (await import("@react-native-async-storage/async-storage")).default;
-    const legacyPin =
-      (await AsyncStorage.getItem(legacyPinKey)) ||
-      (await AsyncStorage.getItem(PIN_STORAGE_KEY_PREFIX));
+    const legacyPin = await AsyncStorage.getItem(legacyPinKey);
 
     if (!legacyPin || !/^\d{4}$/.test(legacyPin)) {
       return false;

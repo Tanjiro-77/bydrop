@@ -25,6 +25,28 @@ function disconnectUserSockets(userId: string) {
     }
 }
 
+const fetchWithTimeout = async (url: string, init?: RequestInit, timeoutMs = 8000): Promise<globalThis.Response> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return await fetch(url, { ...init, signal: controller.signal });
+    } finally {
+        clearTimeout(timer);
+    }
+};
+
+function sanitizeAvatarUrl(raw: unknown): string {
+    if (typeof raw !== "string") return "";
+    const trimmed = raw.trim().slice(0, 500);
+    if (!trimmed) return "";
+    try {
+        const parsed = new URL(trimmed);
+        return parsed.protocol === "https:" ? trimmed : "";
+    } catch {
+        return "";
+    }
+}
+
 export const registerUser = async (req: Request, res: Response): Promise<void> => {
     try {
         const { email, password, name, avatar, phoneNumber } = req.body ?? {};
@@ -98,7 +120,7 @@ export const registerUser = async (req: Request, res: Response): Promise<void> =
             }
         }
 
-        const safeAvatar = typeof avatar === "string" ? avatar.slice(0, 500) : "";
+        const safeAvatar = sanitizeAvatarUrl(avatar);
 
         // Create user with both email and phone number required for reliable contact discovery
         const userDoc: any = {
@@ -166,19 +188,24 @@ export const loginUser = async (req: Request, res: Response): Promise<void> => {
             user = await User.findOne({ isDeleted: { $ne: true }, $or: phoneConditions });
         } else if (typeof email === "string" && email.trim()) {
             const normalizedEmail = email.trim().toLowerCase();
-            identifierKey = `login_id:${normalizedEmail}`;
-            if (!checkRateLimit(identifierKey, 5, 60_000)) {
-                res.status(429).json({ success: false, msg: "Too many login attempts. Please wait a minute." });
-                return;
-            }
             // Also allow entering a phone number inside the email field as convenience
             if (!normalizedEmail.includes("@") && /^\+?[\d\s\-()]{7,18}$/.test(email.trim())) {
                 const cleaned = normalizePhone(email);
+                identifierKey = `login_id:${cleaned}`;
+                if (!checkRateLimit(identifierKey, 5, 60_000)) {
+                    res.status(429).json({ success: false, msg: "Too many login attempts. Please wait a minute." });
+                    return;
+                }
                 const l10 = getLast10Digits(cleaned);
                 const phoneConditions: any[] = [{ phoneNumber: { $eq: cleaned } }];
                 if (l10.length >= 10) phoneConditions.push({ phoneNumber: { $regex: `${l10}$` } });
                 user = await User.findOne({ isDeleted: { $ne: true }, $or: phoneConditions });
             } else {
+                identifierKey = `login_id:${normalizedEmail}`;
+                if (!checkRateLimit(identifierKey, 5, 60_000)) {
+                    res.status(429).json({ success: false, msg: "Too many login attempts. Please wait a minute." });
+                    return;
+                }
                 user = await User.findOne({ isDeleted: { $ne: true }, email: { $eq: normalizedEmail } });
             }
         } else {
@@ -186,13 +213,9 @@ export const loginUser = async (req: Request, res: Response): Promise<void> => {
             return;
         }
 
-        if (!user || user.isDeleted) {
-            res.status(400).json({ success: false, msg: "Invalid Credentials" });
-            return;
-        }
-
-        // Compare passwords without leaking auth provider details on failure
-        if (!user.password) {
+        if (!user || user.isDeleted || !user.password) {
+            // Timing-attack mitigation: perform dummy bcrypt compare
+            await bcrypt.compare(password, "$2b$12$C6UzMDM.H6dfI/f/IKcEe.1sA4F7fI5h4Z6z7B8X9Y0W1V2U3T4S5");
             res.status(400).json({ success: false, msg: "Invalid Credentials" });
             return;
         }
@@ -236,9 +259,15 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
             .flatMap((val) => String(val).split(",").map((s) => s.trim()))
             .filter(Boolean);
 
+        // Require configured Google client IDs in production so third-party app tokens cannot be accepted
+        if (allowedAudiences.length === 0 && process.env.NODE_ENV === "production") {
+            res.status(503).json({ success: false, msg: "Google authentication is not configured on the server" });
+            return;
+        }
+
         // 1. Verify Google ID Token if supplied
         if (typeof idToken === "string" && idToken.trim()) {
-            const gRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken.trim())}`);
+            const gRes = await fetchWithTimeout(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken.trim())}`);
             if (!gRes.ok) {
                 res.status(401).json({ success: false, msg: "Invalid or expired Google ID token" });
                 return;
@@ -262,7 +291,7 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
         else if (typeof accessToken === "string" && accessToken.trim()) {
             const trimmedAccess = accessToken.trim();
             if (allowedAudiences.length > 0) {
-                const infoRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(trimmedAccess)}`);
+                const infoRes = await fetchWithTimeout(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(trimmedAccess)}`);
                 if (!infoRes.ok) {
                     res.status(401).json({ success: false, msg: "Invalid or expired Google access token" });
                     return;
@@ -274,7 +303,7 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
                     return;
                 }
             }
-            const uRes = await fetch("https://www.googleapis.com/userinfo/v2/me", {
+            const uRes = await fetchWithTimeout("https://www.googleapis.com/userinfo/v2/me", {
                 headers: { Authorization: `Bearer ${trimmedAccess}` },
             });
             if (!uRes.ok) {
@@ -315,7 +344,7 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
 
         const normalizedEmail = email.trim().toLowerCase();
         const trimmedName = typeof name === "string" && name.trim() ? name.trim().slice(0, 70) : "Google User";
-        const safeAvatar = typeof avatar === "string" ? avatar.slice(0, 500) : "";
+        const safeAvatar = sanitizeAvatarUrl(avatar);
         const cleanGoogleId = typeof googleId === "string" && googleId.trim() ? googleId.trim() : undefined;
 
         // Check if user exists by googleId or email
@@ -483,12 +512,51 @@ export const requestPasswordReset = async (req: Request, res: Response): Promise
                     passwordResetExpiresAt: new Date(Date.now() + RESET_TOKEN_TTL_MS),
                 },
             });
-            // Intentionally never log or return rawToken in HTTP response
+
+            // Optional real email delivery via Resend API or configured webhook (never log/return rawToken)
+            const resendKey = (process.env.RESEND_API_KEY || "").trim();
+            const fromAddr = (process.env.EMAIL_FROM || "ByDrop <noreply@bydrop.app>").trim();
+            const webhookUrl = (process.env.PASSWORD_RESET_WEBHOOK_URL || "").trim();
+            if (resendKey) {
+                await fetchWithTimeout("https://api.resend.com/emails", {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${resendKey}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        from: fromAddr,
+                        to: [user.email],
+                        subject: "Your ByDrop password reset code",
+                        text: `Your single-use password reset token (valid for 15 minutes):\n\n${rawToken}\n\nIf you did not request this, you can safely ignore this email.`,
+                    }),
+                }).catch(() => {});
+            } else if (webhookUrl && /^https:\/\//i.test(webhookUrl)) {
+                await fetchWithTimeout(webhookUrl, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        email: user.email,
+                        token: rawToken,
+                        expiresInMinutes: 15,
+                    }),
+                }).catch(() => {});
+            } else {
+                console.warn("Password reset requested, but neither RESEND_API_KEY nor PASSWORD_RESET_WEBHOOK_URL is configured.");
+            }
         }
+
+        const deliveryConfigured = Boolean(
+            (process.env.RESEND_API_KEY || "").trim() ||
+            ((process.env.PASSWORD_RESET_WEBHOOK_URL || "").trim() && /^https:\/\//i.test(process.env.PASSWORD_RESET_WEBHOOK_URL!.trim()))
+        );
 
         res.json({
             success: true,
-            msg: "If an account exists for that email, a password reset link has been issued.",
+            emailDeliveryConfigured: deliveryConfigured,
+            msg: deliveryConfigured
+                ? "If an account exists for that email, a password reset code has been sent."
+                : "Password reset email delivery is not configured on this server. Please contact support.",
         });
     } catch {
         res.status(500).json({ success: false, msg: "Failed to process password reset request" });
@@ -517,6 +585,10 @@ export const confirmPasswordReset = async (req: Request, res: Response): Promise
         const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
         const now = new Date();
 
+        // Pre-hash password BEFORE consuming the reset token / revoking sessions so hash failures never lock out the user
+        const salt = await bcrypt.genSalt(BCRYPT_ROUNDS);
+        const hashedPassword = await bcrypt.hash(newPassword, salt);
+
         const user = await User.findOneAndUpdate(
             {
                 email: { $eq: rawEmail },
@@ -526,6 +598,7 @@ export const confirmPasswordReset = async (req: Request, res: Response): Promise
             },
             {
                 $set: {
+                    password: hashedPassword,
                     passwordResetTokenHash: null,
                     passwordResetExpiresAt: null,
                 },
@@ -538,10 +611,6 @@ export const confirmPasswordReset = async (req: Request, res: Response): Promise
             res.status(400).json({ success: false, msg: "Invalid or expired reset token" });
             return;
         }
-
-        const salt = await bcrypt.genSalt(BCRYPT_ROUNDS);
-        user.password = await bcrypt.hash(newPassword, salt);
-        await user.save();
 
         disconnectUserSockets(user._id.toString());
         res.json({ success: true, msg: "Password has been reset successfully" });
@@ -599,10 +668,28 @@ export const deleteMyAccount = async (req: AuthRequest, res: Response): Promise<
             return;
         }
 
-        await Promise.allSettled([
+        const cleanupResults = await Promise.allSettled([
             SavedMessage.deleteMany({ userId }),
             ScheduledMessage.deleteMany({ senderId: userId }),
             Story.deleteMany({ userId }),
+            Story.updateMany(
+                {},
+                {
+                    $pull: {
+                        viewers: { userId },
+                        reactions: { userId },
+                    },
+                }
+            ),
+            User.updateMany(
+                {},
+                {
+                    $pull: {
+                        blockedUsers: userId,
+                        "privacy.storyHiddenFrom": userId,
+                    },
+                }
+            ),
             Conversation.updateMany(
                 { participants: userId, type: "group" },
                 {
@@ -612,14 +699,47 @@ export const deleteMyAccount = async (req: AuthRequest, res: Response): Promise<
                         pinnedBy: userId,
                         archivedBy: userId,
                         mutedBy: { userId },
+                        unreadCounts: { userId },
+                        encryptedKeys: { userId },
                     },
                 }
             ),
             Conversation.updateMany(
                 { participants: userId, type: "direct" },
-                { $addToSet: { deletedFor: userId } }
+                {
+                    $addToSet: { deletedFor: userId },
+                    $pull: { unreadCounts: { userId } },
+                }
             ),
         ]);
+
+        // Reassign group createdBy / promote a new admin if the deleted user was creator or sole admin
+        try {
+            const orphanedGroups = await Conversation.find({
+                type: "group",
+                $or: [
+                    { createdBy: userId },
+                    { admins: { $size: 0 }, participants: { $ne: [] } },
+                ],
+            }).select("_id createdBy admins participants");
+            for (const grp of orphanedGroups) {
+                if (!grp.participants?.length) continue;
+                const replacement = grp.admins?.[0] || grp.participants[0];
+                const patch: Record<string, any> = {};
+                if (grp.createdBy?.toString() === userId) patch.createdBy = replacement;
+                if (!grp.admins?.length) patch.admins = [replacement];
+                if (Object.keys(patch).length > 0) {
+                    await Conversation.findByIdAndUpdate(grp._id, { $set: patch });
+                }
+            }
+        } catch {
+            // Non-fatal follow-up cleanup
+        }
+
+        const failedCleanups = cleanupResults.filter((r) => r.status === "rejected").length;
+        if (failedCleanups > 0) {
+            console.warn(`deleteMyAccount: ${failedCleanups} cleanup operations failed`);
+        }
 
         disconnectUserSockets(userId);
         res.json({ success: true, msg: "Account permanently deleted" });

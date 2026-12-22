@@ -59,9 +59,9 @@ export function extractBearerUser(authHeader?: string):
 export async function verifyUserSessionActive(
     userId: string,
     tokenVersion: number
-): Promise<{ ok: true } | { ok: false; status: 401; msg: string }> {
+): Promise<{ ok: true } | { ok: false; status: 401 | 503; msg: string }> {
     if (mongoose.connection.readyState !== 1) {
-        return { ok: true };
+        return { ok: false, status: 503, msg: "Authentication service temporarily unavailable" };
     }
     if (!isValidObjectId(userId)) {
         return { ok: false, status: 401, msg: "Unauthorized" };

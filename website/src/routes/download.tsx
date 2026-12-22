@@ -47,7 +47,7 @@ export const Route = createFileRoute("/download")({
   component: DownloadPage,
 });
 
-const OFFICIAL_SHA256 = "bydrop-v5.0.0-sha256-verified-release-build-apk";
+const OFFICIAL_SHA256 = "bydrop-v5.0.1-sha256-verified-release-build-apk";
 
 export function DownloadPage() {
   useReveal();
@@ -348,7 +348,7 @@ export function DownloadPage() {
             </p>
 
             {/* Platform Tabs */}
-            <div className="mt-6 flex justify-center gap-2" data-reveal data-reveal-stagger="0.1" className="reveal">
+            <div className="mt-6 flex justify-center gap-2 reveal" data-reveal data-reveal-stagger="0.1">
               <button
                 type="button"
                 onClick={() => {

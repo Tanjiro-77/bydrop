@@ -42,8 +42,8 @@ const PRIVACY_SECTIONS: LegalSection[] = [
             "We collect only the account and communication details needed to operate a real-time messaging and calling app:",
         ],
         bullets: [
-            "Account & Profile Data: Full name, email address, password (stored as a secure hash on our servers), optional phone number, and profile avatar.",
-            "Google Sign-In Data: If you choose Continue with Google, we receive your Google name, email address, profile photo, and Google account identifier to sign you in.",
+            "Account & Profile Data: Full name, email address, password (stored as a secure hash on our servers), phone number, and optional profile avatar.",
+            "Google Sign-In Data (In Development): Google Sign-In is currently in development and not enabled in this release. When enabled in a future update, if you choose Continue with Google, we will receive your Google name, email address, profile photo, and Google account identifier to sign you in.",
             "E2EE Messages & Media: Chat messages (including text, rich payloads, locations, GIFs, and scheduled messages), voice notes, photos, and documents in E2EE chats are end-to-end encrypted on your device before transmission, so our servers only relay and store encrypted ciphertext. Push notifications deliver generic alerts without exposing plaintext message content or GIPHY search queries.",
             "Stories: Status updates and Story media you share are stored over HTTPS/Cloudinary and shared only according to your Story privacy settings (they expire automatically and are not end-to-end encrypted).",
             "Support & Bug Reports: Screenshots, descriptions, and optional contact details you submit when reporting an issue.",
@@ -84,7 +84,7 @@ const PRIVACY_SECTIONS: LegalSection[] = [
             "Socket.IO: Delivers real-time chat events, typing indicators, and call signaling over TLS/WSS.",
             "Cloudinary: Hosts profile avatars, group icons, stories, bug report screenshots, and encrypted or shared chat media blobs over HTTPS.",
             "Agora RTC: Powers real-time voice and video calling sessions using short-lived scoped tokens and per-call AES-128-GCM2 media encryption.",
-            "Google OAuth & Expo Notifications: Handles optional Google Sign-In and push notification delivery.",
+            "Expo Notifications (and Planned Google OAuth): Handles push notification delivery; optional Google OAuth Sign-In is currently in development and not active in this release.",
             "GIPHY API (Server Proxy): Fetches trending and searched GIF previews when you open the GIF picker without forwarding your Bydrop account identity.",
             "Optional Translation & Audio Transcription: If you explicitly tap Translate on a message (MyMemory API) or Transcribe on a non-E2EE voice note (Google Gemini / STT), only that specific text or non-E2EE audio clip is processed.",
             "Sentry: Captures PII-scrubbed crash diagnostics and app performance error reports.",
@@ -98,6 +98,17 @@ const PRIVACY_SECTIONS: LegalSection[] = [
         bullets: [
             "You can sign out, clear local storage cache, or update your profile details directly inside the app.",
             "You can permanently delete your account and personal profile data in-app via Settings → Delete Account (or by emailing " + SUPPORT_EMAIL + "), which immediately revokes active sessions, clears push tokens and encryption keys, deletes your saved messages, scheduled messages, and stories, and removes your profile PII.",
+        ],
+    },
+    {
+        title: "India Privacy Rights (IT Act 2000 & DPDP Act 2023)",
+        paragraphs: [
+            "For users in India, Bydrop processes digital personal data in accordance with the Information Technology Act, 2000 and the Digital Personal Data Protection (DPDP) Act, 2023:",
+        ],
+        bullets: [
+            "Consent & Withdrawal: Optional permissions (Camera, Microphone, Contacts, Photos, Notifications) can be withdrawn anytime in Device Settings or Bydrop Settings.",
+            "Right to Access, Correction & Erasure: You can update your profile in-app, export your preferences JSON from Settings, or permanently erase your account via Settings → Delete Account.",
+            "Grievance Redressal Officer: Contact " + SUPPORT_EMAIL + " with subject 'Bydrop Grievance / DPDP Request' for privacy complaints, data access, or erasure requests.",
         ],
     },
     {
@@ -117,10 +128,10 @@ const PRIVACY_SECTIONS: LegalSection[] = [
 export default function PrivacyPolicyScreen() {
     return (
         <LegalDocumentView
-            badgeLabel="GOOGLE PLAY PRIVACY"
+            badgeLabel="PLAY & PHONEPE APPSTORE PRIVACY"
             title="Privacy Policy"
             subtitle="Clear explanation of what data Bydrop collects, why we need it, and how you control it."
-            lastUpdated="November 25, 2026"
+            lastUpdated="December 21, 2026"
             highlights={PRIVACY_HIGHLIGHTS}
             sections={PRIVACY_SECTIONS}
             relatedLink={{

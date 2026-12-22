@@ -2,7 +2,7 @@
  * frontend/utils/featureStorage.ts
  *
  * Persistent local storage, event pub/sub, and rich card codecs
- * for Bydrop v4.2.1 flagship features with offline & backward compatibility.
+ * for Bydrop v5.0.1 flagship features with offline & backward compatibility.
  */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -110,6 +110,8 @@ export function clearFeatureMemoryCache(): void {
     scratchpadCache.clear();
     splitOverridesCache.clear();
     archivedCache.clear();
+    checklistCache.clear();
+    silentIdsCache = null;
 }
 
 export async function getQuickReplies(): Promise<QuickReplyTemplate[]> {
@@ -1162,9 +1164,11 @@ export async function getVoiceSpeedPref(): Promise<number> {
 }
 
 export async function saveVoiceSpeedPref(speed: number): Promise<void> {
-    voiceSpeedCache = speed;
+    const safeSpeed = speed === 1 || speed === 1.5 || speed === 2 ? speed : 1;
+    voiceSpeedCache = safeSpeed;
     try {
-        await AsyncStorage.setItem(KEYS.VOICE_SPEED_PREF, String(speed));
+        await AsyncStorage.setItem(KEYS.VOICE_SPEED_PREF, String(safeSpeed));
+        notifyListeners();
     } catch {}
 }
 
@@ -1218,7 +1222,7 @@ export async function exportLocalPreferencesSnapshot(): Promise<string> {
     return JSON.stringify(
         {
             exportedAt: new Date().toISOString(),
-            app: "Bydrop v4.2.1",
+            app: "Bydrop",
             bio,
             appearance,
             privacyShield,

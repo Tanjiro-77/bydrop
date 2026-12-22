@@ -215,6 +215,7 @@ export const BubblyAlertHost: React.FC = () => {
 
     const dismissWithCallback = (cb?: () => void) => {
         if (!current) return;
+        if (queue[0]?.id !== current.id) return;
         hapticTap("medium");
         queue.shift();
         notify();

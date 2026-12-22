@@ -31,6 +31,8 @@ import Avatar from '../../components/Avatar';
 import { endCallHttp, getAgoraToken, getCallStatus, rejectCallHttp } from '../../services/callService';
 import { clearDeliveredCallNotifications } from '../../services/notificationService';
 import { releaseCallAudioSession, startOutgoingRingback, stopOutgoingRingback } from '../../services/soundService';
+import { isLowDataCallsEnabled } from '../../utils/mediaPolicy';
+import { recordNetworkUsage } from '../../utils/storageMetrics';
 import { hapticTap } from '../../utils/haptics';
 import { connectSocket } from '../../socket/socket';
 import {
@@ -166,10 +168,12 @@ const CallScreen = () => {
     const isRenewingTokenRef = useRef(false);
     const hasRetriedFailedJoinRef = useRef(false);
     const isRemoteJoinedRef = useRef(false);
-    const isSpeakerOnRef = useRef(true);
+    const isSpeakerOnRef = useRef(isVideo);
     const callStateRef = useRef<CallState>(isOutgoingCall ? 'ringing' : 'connecting');
     const credentialsRef = useRef<{ token: string; appId: string; channelName: string; uid: number; appIdOnly?: boolean; e2eeMediaKey?: string; e2eeMediaSalt?: string } | null>(null);
     const permissionsRef = useRef<{ granted: boolean; videoAllowed: boolean } | null>(null);
+    const lowDataActiveRef = useRef(false);
+    const connectedDurationSecRef = useRef(0);
 
     const [callState, setCallState] = useState<CallState>(
         isOutgoingCall ? 'ringing' : 'connecting'
@@ -177,7 +181,7 @@ const CallScreen = () => {
     const [remoteUid, setRemoteUid] = useState<number | null>(null);
     const [isMuted, setIsMuted] = useState(false);
     const [isVideoOff, setIsVideoOff] = useState(false);
-    const [isSpeakerOn, setIsSpeakerOn] = useState(true);
+    const [isSpeakerOn, setIsSpeakerOn] = useState(isVideo);
     const [isFrontCamera, setIsFrontCamera] = useState(true);
     const [duration, setDuration] = useState(0);
     const [showControls, setShowControls] = useState(true);
@@ -227,6 +231,7 @@ const CallScreen = () => {
     const startDurationTimer = () => {
         if (durationRef.current) return;
         durationRef.current = setInterval(() => {
+            connectedDurationSecRef.current += 1;
             setDuration(prev => prev + 1);
         }, 1000);
     };
@@ -241,6 +246,15 @@ const CallScreen = () => {
     const cleanup = () => {
         if (hasCleanedUp.current) return;
         hasCleanedUp.current = true;
+        // Record estimated call bandwidth usage (bytes/sec: low-data voice ~4KB/s, standard voice ~8KB/s, low-data video ~35KB/s, HD video ~85KB/s)
+        const secs = connectedDurationSecRef.current;
+        if (secs > 0) {
+            const bytesPerSec = isVideo
+                ? (lowDataActiveRef.current ? 35_000 : 85_000)
+                : (lowDataActiveRef.current ? 4_000 : 8_000);
+            void recordNetworkUsage({ callBytes: secs * bytesPerSec });
+            connectedDurationSecRef.current = 0;
+        }
         void releaseCallAudioSession();
         stopDurationTimer();
         if (controlsTimerRef.current) {
@@ -408,10 +422,29 @@ const CallScreen = () => {
             eventHandlerRef.current = handler;
             engine.registerEventHandler(handler);
 
+            const useLowData = await isLowDataCallsEnabled().catch(() => false);
+            lowDataActiveRef.current = useLowData;
             engine.enableAudio?.();
+            if (useLowData && typeof engine.setAudioProfile === "function") {
+                try {
+                    engine.setAudioProfile(
+                        AudioProfileType.AudioProfileSpeechStandard,
+                        AudioScenarioType.AudioScenarioDefault
+                    );
+                } catch {}
+            }
             engine.enableLocalAudio(true);
             if (perms.videoAllowed) {
                 engine.enableVideo();
+                if (useLowData && typeof engine.setVideoEncoderConfiguration === "function") {
+                    try {
+                        engine.setVideoEncoderConfiguration({
+                            dimensions: { width: 320, height: 240 },
+                            frameRate: 15,
+                            bitrate: 250,
+                        });
+                    } catch {}
+                }
                 engine.enableLocalVideo(true);
                 engine.startPreview();
             }
@@ -666,7 +699,7 @@ const CallScreen = () => {
         if (callIdStr) {
             clearDeliveredCallNotifications(callIdStr).catch(() => {});
         }
-        void prepareCallSession();
+        Promise.resolve().then(prepareCallSession);
         onCallAccepted(handleRemoteAccepted);
         onCallEnded(handleRemoteCallEnded);
         onCallFailed(handleRemoteCallFailed);
@@ -705,6 +738,10 @@ const CallScreen = () => {
     };
 
     const toggleVideo = () => {
+        if (!permissionsRef.current?.videoAllowed) {
+            BubblyAlert.alert("Camera Permission Required", "Grant Camera permission in Settings to enable video.");
+            return;
+        }
         hapticTap("heavy");
         const next = !isVideoOff;
         try { engineRef.current?.muteLocalVideoStream(next); } catch {}
@@ -858,7 +895,7 @@ const CallScreen = () => {
                                 {/* Quality badge */}
                                 <View style={styles.hdBadge}>
                                     <Icons.ShieldCheck size={14} color={colors.primary} weight="fill" />
-                                    <Typo size={11} color={colors.white} fontWeight="700">HD · E2EE</Typo>
+                                    <Typo size={11} color={colors.white} fontWeight="700">HD · Encrypted</Typo>
                                 </View>
                             </View>
                         </LinearGradient>
@@ -993,7 +1030,7 @@ const CallScreen = () => {
                 <View style={styles.encryptedCard}>
                     <Icons.LockKey size={13} color={colors.primary} weight="fill" />
                     <Typo size={11} color={'rgba(255,255,255,0.65)'} fontWeight="600" style={{ marginLeft: 6 }}>
-                        End-to-End Encrypted HD Call
+                        Encrypted HD Call (Relay Protected)
                     </Typo>
                 </View>
 

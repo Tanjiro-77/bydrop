@@ -288,14 +288,12 @@ export const GifPickerModal = ({
     const displayedGifs = useMemo(() => {
         const q = query.trim().toLowerCase();
 
-        // When search has results, show those + local curated (filtered by category if not "all")
+        // When search has results, show matching remote GIFs regardless of category tab
         if (remoteResults.length > 0) {
-            const searchFiltered = remoteResults.filter((g) => {
-                if (category !== "all" && g.category !== category) return false;
+            return remoteResults.filter((g) => {
                 if (!q) return true;
                 return g.title.toLowerCase().includes(q) || g.tags.toLowerCase().includes(q);
             });
-            return searchFiltered;
         }
 
         // When category is "all", show trending GIFs from backend (or fall back to curated)
@@ -615,7 +613,7 @@ export const GifPickerModal = ({
                                                 GIPHY Unavailable
                                             </Typo>
                                             <Typo size={12} color={colors.neutral400} style={{ textAlign: "center" }}>
-                                                Showing curated GIFs instead.{'\n'}Set GIPHY_API_KEY for trending GIF support.
+                                                Showing curated GIFs instead. Try searching or paste a .gif link below.
                                             </Typo>
                                         </>
                                     ) : (
