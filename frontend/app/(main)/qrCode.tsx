@@ -61,7 +61,7 @@ export default function QRCodeScreen() {
     const [joiningGroup, setJoiningGroup] = useState(false);
 
     const userId = currentUser?.id || "bydrop_user";
-    const inviteLink = `https://bydrop.app/u/${userId}`;
+    const inviteLink = `https://bydropp.vercel.app/u/${userId}`;
 
     useEffect(() => {
         if (typeof inviteGroupCode === "string" && inviteGroupCode.trim()) {
@@ -75,7 +75,7 @@ export default function QRCodeScreen() {
             const checked = parseBydropQrPayload(`bydrop://u/${inviteUserId.trim()}`);
             if (checked.valid && checked.kind === "user") {
                 setActiveTab(1);
-                setManualIdInput(`https://bydrop.app/u/${checked.userId}`);
+                setManualIdInput(`https://bydropp.vercel.app/u/${checked.userId}`);
             }
         }
     }, [inviteGroupCode, inviteUserId]);

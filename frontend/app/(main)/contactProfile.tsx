@@ -349,7 +349,7 @@ const ContactProfileScreen = () => {
     const handleShareContact = async () => {
         hapticTap("medium");
         try {
-            const shareLink = userIdStr ? `https://bydrop.app/u/${userIdStr}` : "";
+            const shareLink = userIdStr ? `https://bydropp.vercel.app/u/${userIdStr}` : "";
             const message = shareLink
                 ? `Connect with ${displayName} on Bydrop Messenger: ${shareLink}`
                 : `Connect with ${displayName} on Bydrop Messenger!`;

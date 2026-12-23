@@ -450,7 +450,7 @@ const ProfileModal = () => {
                         <Pressable
                             onPress={async () => {
                                 hapticTap("success");
-                                const inviteUrl = user?.id ? `https://bydrop.app/u/${user.id}` : "https://bydrop.app";
+                                const inviteUrl = user?.id ? `https://bydropp.vercel.app/u/${user.id}` : "https://bydropp.vercel.app";
                                 const card = [
                                     `💛 ${userData.name || "Bydrop User"}`,
                                     statusText ? `${statusEmoji || "💬"} ${statusText}` : "",

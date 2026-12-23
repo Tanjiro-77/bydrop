@@ -46,7 +46,7 @@ export const InviteSheetModal = ({
     onClose,
 }: InviteSheetModalProps) => {
     const insets = useSafeAreaInsets();
-    const inviteLink = senderId ? `https://bydrop.app/u/${senderId}` : "https://bydrop.app";
+    const inviteLink = senderId ? `https://bydropp.vercel.app/u/${senderId}` : "https://bydropp.vercel.app";
     const firstName = recipient?.name?.trim().split(" ")[0] || "";
 
     const [tone, setTone] = useState<MessageTone>("friendly");

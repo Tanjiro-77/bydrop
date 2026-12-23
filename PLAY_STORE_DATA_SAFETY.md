@@ -115,7 +115,7 @@ Every permission declared under `expo.android.permissions` in `frontend/app.json
 - [x] In-app **Delete Account** (`Settings -> Delete Account` -> `DELETE /api/users/me`)
 - [x] In-app **Block User** and **Report Content / Bug** flows (UGC safety compliance)
 - [x] In-app **Privacy Policy** updated with India **IT Act 2000 & DPDP Act 2023** disclosures & Grievance Officer contact
-- [x] Android App Links `intentFilters` & iOS `associatedDomains` declared for `bydrop.app` / `www.bydrop.app`
-- [ ] **Action Required (External):** Upload `google-services.json` (Firebase FCM), host `/.well-known/assetlinks.json` and `/.well-known/apple-app-site-association` on `bydrop.app`, host public Privacy Policy & Account Deletion web URLs, and upload `512x512` icon + store screenshots (plus localized descriptions for PhonePe Appstore's 12 Indian languages).
+- [x] Android App Links `intentFilters` & iOS `associatedDomains` declared for `bydropp.vercel.app`
+- [ ] **Action Required (External):** Upload `google-services.json` (Firebase FCM), host `/.well-known/assetlinks.json` and `/.well-known/apple-app-site-association` on `bydropp.vercel.app`, host public Privacy Policy & Account Deletion web URLs, and upload `512x512` icon + store screenshots (plus localized descriptions for PhonePe Appstore's 12 Indian languages).
 - [ ] **Action Required (Server `.env`):** Configure `RESEND_API_KEY` or `PASSWORD_RESET_WEBHOOK_URL` for password-reset emails, `ALLOWED_ORIGINS` (HTTPS), `GOOGLE_CLIENT_ID`/`GOOGLE_ANDROID_CLIENT_ID`/`GOOGLE_IOS_CLIENT_ID`, and `AGORA_APP_ID`/`AGORA_APP_CERTIFICATE`.
 - [ ] **Action Required (Play Console):** Complete Photo/Video picker justification if retaining `READ_MEDIA_IMAGES`/`READ_MEDIA_VIDEO`, and declare core VoIP calling use case for `USE_FULL_SCREEN_INTENT` & `FOREGROUND_SERVICE_PHONE_CALL`.

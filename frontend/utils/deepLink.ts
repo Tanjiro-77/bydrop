@@ -19,7 +19,7 @@ const ALLOWED_STATIC_ROUTES = new Set([
 ]);
 
 const ALLOWED_DEEP_LINK_SCHEMES = new Set(["bydrop:", "com.bydrop.chat:"]);
-const ALLOWED_UNIVERSAL_HOSTS = new Set(["bydrop.app", "www.bydrop.app"]);
+const ALLOWED_UNIVERSAL_HOSTS = new Set(["bydropp.vercel.app"]);
 
 /**
  * Validates and sanitizes incoming deep-link / native Intent paths before Expo Router navigates.
@@ -125,7 +125,7 @@ export function sanitizeNavigationPath(rawPath: string, initial: boolean): strin
 
 /**
  * Strictly validates QR scanner / manual invite payloads.
- * Only accepts raw 24-hex user IDs or official bydrop.app / bydrop:// / com.bydrop.chat:// user & group invite links.
+ * Only accepts raw 24-hex user IDs or official bydropp.vercel.app / bydrop:// / com.bydrop.chat:// user & group invite links.
  */
 export function parseBydropQrPayload(
   raw: string
@@ -153,7 +153,7 @@ export function parseBydropQrPayload(
 
     if (scheme === "https:") {
       if (!ALLOWED_UNIVERSAL_HOSTS.has(parsed.hostname.toLowerCase())) {
-        return { valid: false, reason: "Unrecognized invite domain. Only official bydrop.app links are allowed." };
+        return { valid: false, reason: "Unrecognized invite domain. Only official bydropp.vercel.app links are allowed." };
       }
       pathToCheck = parsed.pathname;
     } else if (ALLOWED_DEEP_LINK_SCHEMES.has(scheme)) {

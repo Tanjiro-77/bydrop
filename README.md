@@ -8,7 +8,7 @@ Bydrop is a full-stack, real-time messaging application for conversations, group
 
 <p align="center">
   <a href="https://github.com/Tanjiro-77/bydrop"><img src="https://img.shields.io/badge/GitHub-Repository-181717?style=for-the-badge&logo=github" alt="GitHub repository" /></a>
-  <a href="https://bydrop.app"><img src="https://img.shields.io/badge/Website-Visit-2563EB?style=for-the-badge&logo=vercel&logoColor=white" alt="Bydrop website" /></a>
+  <a href="https://bydropp.vercel.app/"><img src="https://img.shields.io/badge/Website-Visit-2563EB?style=for-the-badge&logo=vercel&logoColor=white" alt="Bydrop website" /></a>
   <a href="https://github.com/Tanjiro-77/bydrop/releases/latest"><img src="https://img.shields.io/badge/latest-v5.0.1-F59E0B?style=for-the-badge&logo=tag" alt="Latest release v5.0.1" /></a>
   <a href="https://github.com/Tanjiro-77/bydrop/releases/tag/v5.0.0"><img src="https://img.shields.io/badge/v5.0.0--rebrand-8B5CF6?style=for-the-badge&logo=git" alt="v5.0.0 Rebrand Release" /></a>
 </p>
@@ -85,7 +85,7 @@ The entire codebase has been audited and updated:
 
 - **`InviteSheetModal`** — rich bottom sheet with SMS, WhatsApp, system Share, and copy-to-clipboard actions.
 - **Three tone presets** — Friendly, Quick, HD Calls — each with a distinct editable message template.
-- **Personal invite link** — `https://bydrop.app/u/<userId>` auto-generated per user.
+- **Personal invite link** — `https://bydropp.vercel.app/u/<userId>` auto-generated per user.
 - **Invite from New Conversation** — unregistered phone contacts show an "Invite via Link/SMS" button; invited numbers are tracked to avoid duplicate prompts.
 - **Invite from Profile** — "Invite Friends" action card in the profile modal opens the invite sheet.
 
@@ -254,7 +254,7 @@ Bydrop makes growing your network effortless with a fully redesigned invite expe
 | **SMS invite** | Pre-filled text with your personal link, opens native SMS composer |
 | **WhatsApp invite** | Deep-links into WhatsApp with the invite message |
 | **System Share** | Opens the OS share sheet for any other app |
-| **Copy invite link** | Copies `https://bydrop.app/u/<userId>` to clipboard via `expo-clipboard` |
+| **Copy invite link** | Copies `https://bydropp.vercel.app/u/<userId>` to clipboard via `expo-clipboard` |
 | **Copy invite text** | Copies the full formatted message |
 | **Tone presets** | Friendly 😊 · Quick ⚡ · HD Calls 📹 — each with a distinct editable template |
 | **Editable preview** | Full live preview of the invite message before sending |
@@ -1024,7 +1024,7 @@ Refer to the license files in `backend/` and `frontend/` for applicable terms.
 
 Creator and sole developer of Bydrop.
 
-[GitHub Profile](https://github.com/Tanjiro-77) · [Source Repository](https://github.com/Tanjiro-77/bydrop) · [Project Website](https://bydrop.app/)
+[GitHub Profile](https://github.com/Tanjiro-77) · [Source Repository](https://github.com/Tanjiro-77/bydrop) · [Project Website](https://bydropp.vercel.app/)
 
 **Built with 💛, curiosity, and a lot of code.**
 

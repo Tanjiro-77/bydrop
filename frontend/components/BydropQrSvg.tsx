@@ -233,7 +233,7 @@ function penaltyScore(m: boolean[][]): number {
 }
 
 export function generateQRMatrix(value: string): boolean[][] {
-    const bytes = utf8Bytes(value || "https://bydrop.app");
+    const bytes = utf8Bytes(value || "https://bydropp.vercel.app");
     const spec = selectSpec(bytes.length);
     const n = spec.size;
     const base: boolean[][] = Array.from({ length: n }, () => Array(n).fill(false));

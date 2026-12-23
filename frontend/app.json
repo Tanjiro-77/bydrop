@@ -48,17 +48,12 @@
           "data": [
             {
               "scheme": "https",
-              "host": "bydrop.app",
+              "host": "bydropp.vercel.app",
               "pathPrefix": "/u/"
             },
             {
               "scheme": "https",
-              "host": "www.bydrop.app",
-              "pathPrefix": "/g/"
-            },
-            {
-              "scheme": "https",
-              "host": "bydrop.app",
+              "host": "bydropp.vercel.app",
               "pathPrefix": "/g/"
             }
           ],
@@ -71,8 +66,7 @@
       "buildNumber": "13",
       "supportsTablet": false,
       "associatedDomains": [
-        "applinks:bydrop.app",
-        "applinks:www.bydrop.app"
+        "applinks:bydropp.vercel.app"
       ],
       "infoPlist": {
         "NSCameraUsageDescription": "Bydrop needs access to your camera to take photos and record video for chats and stories.",
